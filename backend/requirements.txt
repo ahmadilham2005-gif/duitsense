@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+oracledb
+python-dotenv
+bcrypt
+PyJWT
+email-validator
