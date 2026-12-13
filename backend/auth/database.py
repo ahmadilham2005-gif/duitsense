@@ -4,20 +4,14 @@ If Arif already has a shared connection helper, use his instead and delete
 this file, so the whole team connects the same way.
 """
 import os
-
-import oracledb
+import psycopg
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
-def get_connection() -> oracledb.Connection:
-    wallet_dir = os.getenv("WALLET_DIR")
-    return oracledb.connect(
-        user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD"),
-        dsn=os.getenv("DB_DSN"),
-        config_dir=wallet_dir,
-        wallet_location=wallet_dir,
-        wallet_password=os.getenv("WALLET_PASSWORD"),
-    )
+def get_connection() -> psycopg.Connection:
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL is not set in .env")
+    return psycopg.connect(url)

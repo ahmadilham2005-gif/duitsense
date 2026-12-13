@@ -1,4 +1,4 @@
-import oracledb
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 class RegisterRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=72)  # bcrypt limit is 72 bytes
+    password: str = Field(min_length=8, max_length=72)
 
 
 class LoginRequest(BaseModel):
@@ -38,26 +38,23 @@ def register(body: RegisterRequest):
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            new_id = cur.var(int)
             try:
                 cur.execute(
                     """
                     INSERT INTO app_user (email, password_hash, display_name)
-                    VALUES (:email, :pw, :name)
-                    RETURNING user_id INTO :new_id
+                    VALUES (%s, %s, %s)
+                    RETURNING user_id
                     """,
-                    email=email,
-                    pw=hash_password(body.password),
-                    name=name,
-                    new_id=new_id,
+                    (email, hash_password(body.password), name),
                 )
-            except oracledb.IntegrityError:
+                user_id = int(cur.fetchone()[0])
+            except psycopg.errors.UniqueViolation:
+                conn.rollback()
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="An account with this email already exists.",
                 )
             conn.commit()
-            user_id = int(new_id.getvalue()[0])
 
     return TokenResponse(
         access_token=create_token(user_id), user_id=user_id, display_name=name
@@ -71,13 +68,11 @@ def login(body: LoginRequest):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT user_id, password_hash, display_name FROM app_user WHERE email = :email",
-                email=email,
+                "SELECT user_id, password_hash, display_name FROM app_user WHERE email = %s",
+                (email,),
             )
             row = cur.fetchone()
 
-    # Same message for unknown email and wrong password, so attackers
-    # cannot tell which emails are registered.
     if row is None or not verify_password(body.password, row[1]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -95,8 +90,8 @@ def me(user_id: int = Depends(get_current_user_id)):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT user_id, email, display_name FROM app_user WHERE user_id = :id",
-                id=user_id,
+                "SELECT user_id, email, display_name FROM app_user WHERE user_id = %s",
+                (user_id,),
             )
             row = cur.fetchone()
     if row is None:

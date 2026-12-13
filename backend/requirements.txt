@@ -1,6 +1,6 @@
 fastapi
 uvicorn[standard]
-oracledb
+psycopg[binary]
 python-dotenv
 bcrypt
 PyJWT
