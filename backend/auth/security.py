@@ -8,8 +8,10 @@ Other modules (budget, forecasting, notifications) protect their endpoints with:
     def today_limit(user_id: int = Depends(get_current_user_id)):
         ...
 """
+
 import os
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import bcrypt
 import jwt
@@ -48,17 +50,22 @@ def create_token(user_id: int) -> str:
 
 
 def get_current_user_id(
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> int:
     """Reads 'Authorization: Bearer <token>' and returns the user_id."""
     unauthorized = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Please log in again.",
     )
-    if creds is None:
+    if creds is None or not JWT_SECRET:
         raise unauthorized
     try:
-        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(
+            creds.credentials,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
         return int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         raise unauthorized
