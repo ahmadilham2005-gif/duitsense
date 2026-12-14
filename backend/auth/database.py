@@ -1,9 +1,7 @@
-"""Oracle connection helper.
+"""PostgreSQL connection shared by sign-in and user profiling."""
 
-If Arif already has a shared connection helper, use his instead and delete
-this file, so the whole team connects the same way.
-"""
 import os
+
 import psycopg
 from dotenv import load_dotenv
 
