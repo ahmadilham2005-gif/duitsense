@@ -1,3 +1,6 @@
+import '../profiling/api_service.dart';
+import 'budget_dialog.dart';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,12 +8,14 @@ import '../profiling/profile.dart';
 
 class DashboardScreen extends StatefulWidget {
   final Profile data;
+  final ApiService? api;
   final String name;
   final VoidCallback onLogout;
   final VoidCallback? onEdit, onNew, onRefresh;
   const DashboardScreen({
     super.key,
     required this.data,
+    this.api,
     required this.name,
     required this.onLogout,
     this.onEdit,
@@ -24,6 +29,20 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
+  Future<void> entry([Json? payment]) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => BudgetDialog(
+        api: widget.api!,
+        profile: widget.data,
+        bill: tab == 2,
+        payment: payment,
+      ),
+    );
+    if (mounted && saved == true) widget.onRefresh?.call();
+  }
+
   static const tabs = [
     ('Home', Icons.home_outlined, Icons.home),
     ('Expenses', Icons.receipt_long_outlined, Icons.receipt_long),
@@ -99,6 +118,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     onTap: () => setState(() => tab = 3),
                   ),
                 ],
+                if (widget.api != null && (tab == 1 || tab == 2))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: FilledButton.icon(
+                      onPressed: () => entry(),
+                      icon: const Icon(Icons.add),
+                      label: Text(tab == 1 ? 'Add expense' : 'Add bill'),
+                    ),
+                  ),
                 if (tab == 1 || tab == 3) ...[
                   if (tab == 3) ...[
                     Text(data.label, style: text.headlineSmall),
@@ -134,6 +162,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       title: Text(b['name']),
                       subtitle: Text(formatDate(DateTime.parse(b['due_date']))),
                       trailing: Text(rm(b['amount_cents'])),
+                      leading: widget.api != null && b['bill_id'] != null
+                          ? IconButton(
+                              tooltip: 'Mark paid',
+                              icon: const Icon(Icons.check_circle_outline),
+                              onPressed: () => entry(b),
+                            )
+                          : null,
                     ),
                 ],
                 if (tab == 4) ...[
@@ -257,6 +292,13 @@ class _Plan extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             _Amount('Spent today', rm(data.spent)),
+            if (data.remaining != null)
+              _Amount(
+                data.remaining! < 0 ? 'Over today' : 'Remaining today',
+                rm(data.remaining!.abs()),
+              ),
+            if (data.shortfall)
+              const Text('Balance falls short of bills and protected savings.'),
             const Divider(color: Colors.white38),
             _Amount('Current balance', rm(data.balance)),
             _Amount(

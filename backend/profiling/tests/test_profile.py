@@ -277,3 +277,104 @@ def test_history_covers_at_most_30_completed_days():
     assert report["forecast_inputs"]["daily_spending_cents"] == [1021] + [0] * 28 + [
         1021
     ]
+
+
+def test_budget(database):
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        assert api.get("budget/limit").status_code == 401
+        token = api.post(
+            "auth/register",
+            json={
+                "display_name": "A",
+                "email": "budget@example.org",
+                "password": "test-password",
+            },
+        ).json()["access_token"]
+        api.headers.update({"Authorization": f"Bearer {token}"})
+        cycle = api.post(
+            "profile/cycle",
+            json={
+                **BODY,
+                "opening_balance": 590,
+                "protected_savings": 100,
+                "buffer_pct": 5,
+                "next_payday": "2027-01-02",
+            },
+        ).json()
+        key = {"cycle_id": cycle["cycle_id"]}
+        bill = {**key, "amount": "50.00", "due_date": TODAY.isoformat(), "name": "Rent"}
+        bid = api.post("budget/bills", json=bill).json()["bill_id"]
+        report = api.get("budget/limit").json()
+        assert report["safe_daily_limit_cents"] == 2200
+        assert report["before_buffer_cents"] == 44000
+        url = f"budget/bills/{bid}/pay"
+        payment = {**key, "due_date": bill["due_date"]}
+        assert api.post(url, json=payment).status_code == 200
+        assert api.post(url, json=payment).status_code == 409
+        assert api.get("insights").json()["remaining_today_cents"] == 2200
+        assert (
+            api.post(
+                "budget/bills", json={**bill, "frequency": "WEEKLY", "amount": 10}
+            ).status_code
+            == 201
+        )
+        assert len(api.get("budget/bills").json()["bills"]) == 3
+        expense = {**key, "amount": "2.31", "category": "Food"}
+        for invalid in [
+            {"amount": 0},
+            {"amount": "1.234"},
+            {"expense_date": "2026-12-15"},
+        ]:
+            assert (
+                api.post("budget/expenses", json={**expense, **invalid}).status_code
+                == 422
+            )
+        assert api.post("budget/expenses", json=expense).status_code == 201
+        result = api.get("insights").json()
+        assert result["non_bill_today_cents"] == 231
+        inputs = api.get("profile/forecast-inputs").json()
+        assert inputs == result["forecast_inputs"]
+        assert inputs["current_balance_cents"] == 53769
+        assert inputs["upcoming_bills_cents"] == 3000
+
+
+def test_month_end_recovers_after_february():
+    from budget.schedule import occurrences
+
+    assert list(occurrences(date(2027, 1, 31), "MONTHLY", date(2027, 3, 15))) == [
+        date(2027, 1, 31),
+        date(2027, 2, 28),
+        date(2027, 3, 31),
+    ]
+
+
+def test_research_and_setup(database, tmp_path):
+    from budget.samples import load
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "filename,source_type,merchant,date,amount,category,direction\n001.txt,synthetic,Cafe,2026-12-01,3.50,Food,expense\n"
+    )
+    receipt = tmp_path / "001.txt"
+    receipt.write_text("Cafe RM3.50")
+    assert list(load(tmp_path))[0][4] == Decimal("3.50")
+    receipt.write_text("customer@example.org")
+    with pytest.raises(ValueError):
+        list(load(tmp_path))
+    with database() as db:
+        schema = db.execute("select current_schema()").fetchone()[0]
+        for filename in ["setup.sql", "setup.sql", "samples.sql"]:
+            ddl = (HERE.parents[1] / "budget" / filename).read_text()
+            db.execute(
+                ddl.replace("public.", schema + ".")
+                .replace("budget_research", schema)
+                .replace(", anon, authenticated", "")
+                .replace("begin;", "")
+                .replace("commit;", "")
+            )
+        assert (
+            db.execute(
+                "select count(*) from category where name='Transfers'"
+            ).fetchone()[0]
+            == 1
+        )

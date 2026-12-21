@@ -48,9 +48,50 @@ The current login and pay-cycle routes use numeric `app_user.user_id` and `pay_c
 
 ## What the dashboard measures
 
-The opening balance already includes income. Subtract recorded expenses once, reserve savings and unpaid active bill payments due from today through the day before payday, and apply the safety buffer to the non-negative remainder. Divide by the number of days left and round down to whole sen. For RM400 with RM50 protected, a 10% buffer, no bills and 10 days left, the daily limit is **RM31.50**. Today's spending already affects the balance. All dates follow Malaysia time.
+The opening balance already includes income. Subtract recorded expenses once, reserve savings and unpaid active bill payments due before payday, including overdue amounts, and apply the safety buffer to the non-negative remainder. Divide by the number of days left and round down to whole sen. For RM400 with RM50 protected, a 10% buffer, no bills and 10 days left, the daily limit is **RM31.50**. Today's spending already affects the balance. All dates follow Malaysia time.
 
-Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows local cycle reminders. These views read existing records. Expense entry, bill scheduling and push delivery belong to the other modules. An expense needs the signed-in user's ID and active cycle ID. A bill needs its scheduled `bill_payment` rows. Refresh after new records arrive.
+Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows local cycle reminders. Signed-in users can record expenses and schedule or pay bills. The demo remains read-only. Push delivery is separate.
+
+## Budgeting module
+
+### What Arif can try
+
+1. Sign in and create a cycle with RM590 opening balance, RM100 protected, payday 19 days away and a 5% buffer. Opening balance includes income. Editing a cycle keeps its expenses. Starting a new one archives them.
+2. In **Bills**, add RM50 rent due today. The API should show RM440 before the buffer. Home should show RM418 after the buffer and **RM22.00 per day**. Current cash stays RM590 until payment.
+3. Tap the check icon beside rent and confirm only after paying. This records a payment. It never transfers money. Cash falls to RM540 and reserved rent falls to zero. The daily limit stays RM22. Replaying the same payment returns HTTP 409.
+4. In **Expenses**, add RM2.00 under Food. Cash becomes RM538, the recalculated limit becomes RM21.90 and remaining today is RM19.90. Home counts the RM50 payment in total spending but excludes it from today's discretionary usage. Insights and the forecast inputs refresh from the same records.
+
+### How the numbers fit together
+
+[Budget routes](backend/budget/router.py) use the same authenticated numeric account and active cycle as [profiling](backend/profiling/router.py). Never join the PDF's plural tables to these tables by matching numeric IDs. Supabase PostgreSQL is the runtime database. The Oracle branch and UUID design are reference material only.
+
+[Shared calculations](backend/profiling/insights.py) use integer sen. The signed before-buffer amount is current cash less savings and unpaid commitments, including overdue bills and excluding payday. Negative values set shortfall and reduce the daily allowance to zero. The existing spendable_cents field remains the buffered amount. New cycles default to 5%, existing cycles retain their setting. Divide the buffered amount by remaining Malaysia calendar days and round down. The PDF's remaining_today_cents subtracts today's non-bill expenses from that recalculated limit. This comparison never debits the ledger again.
+
+[Scheduling](backend/budget/schedule.py) creates one occurrence per due date through the first date on or after payday. Multiple weekly payments are reserved separately. Monthly dates recover after short months. Creating or editing a cycle extends active schedules. A payment locks the account, marks one occurrence paid, advances the next due date or retires a one-off bill, and writes one BILL expense in the same transaction. The next insights read rebuilds the profile cache. Completed days include actual bill expenses in historical spending. Forecasting receives raw cash and unpaid obligations separately, without the safety buffer. The optional forecast implementation remains on the forecasting branch.
+
+### API under /api/v1/budget
+
+Send the existing bearer token. Every POST needs the current cycle_id. Use decimal RM strings for amounts and YYYY-MM-DD for dates. The server derives account ownership from the session.
+
+| Method and path | Input or result |
+| --- | --- |
+| GET /limit | Dashboard totals, before_buffer_cents, shortfall, non_bill_today_cents, remaining_today_cents and forecast inputs |
+| GET /bills | Unpaid occurrences before payday, including bill_id, due_date, name and amount_cents |
+| POST /expenses | Positive amount, category and optional expense_date in this cycle through today. Reuses a personal or shared category or creates a personal one. |
+| POST /bills | Name in name, amount, due_date from today until before payday, and frequency ONCE, WEEKLY, MONTHLY or YEARLY |
+| POST /bills/{bill_id}/pay | Exact due_date from the list. A stale cycle or unavailable payment returns 409. |
+
+### Database review and remaining work
+
+- Review [setup.sql](backend/budget/setup.sql) in staging before deployment. It expects the existing singular tables, generated IDs for category and bill, a trusted backend owner role and the profiling migration. Confirm existing source/status constraints accept MANUAL, BILL, PAID and UNPAID. Check duplicate bill/date pairs first. The script enables RLS and removes direct client grants for the four budget tables. Confirm other clients use FastAPI before applying. Review RLS separately on the other modules. No shared database migration runs at app startup.
+- Verify legacy bill amounts, frequencies and due dates before extending schedules. Unknown frequency rows retain only existing payment records. Edit tracking, cancellation and idempotency keys for expense and bill creation remain open. After a timeout, refresh before resubmitting. Test two staging accounts and compare the worked example with Arif's separate SQL function before retiring either schema.
+- Keep receipts outside this public repository. In a private folder use labels.csv with columns `filename,source_type,merchant,date,amount,category,direction`, numbered files like 001.txt, YYYY-MM-DD dates, positive amounts such as 12.50, and expense or income. Use the [loader's category list](backend/budget/samples.py). Review every redaction manually. The basic pattern check cannot guarantee anonymity. Never include credentials or raw messages.
+- From backend run `python -m budget.samples /private/path/receipts` for offline validation. For reviewed data only, provision [samples.sql](backend/budget/samples.sql) in a private research database, configure RESEARCH_DATABASE_URL on the server and append `--import-reviewed`. This stages rows separately from public.receipt_samples and app expenses. Existing filenames are skipped. Keep a held-out fifth of the sample set. Resolve the mapping to the team's original sample table before combining datasets.
+- Gmail OAuth, encrypted token storage, receipt parsing, duplicate detection and transfer/income/foreign-currency review remain separate work. The app does not read mail. A manually entered Transfers expense reduces cash like any other category. Do not enter internal transfers as spending.
+
+### Review prompt for Arif
+
+> Check this branch against the 18 December Spending Limit and Budget summary using a disposable PostgreSQL database. Compare the actual Supabase columns and grants with setup.sql. Report mismatches before applying changes. Reproduce the RM22 example, pay rent twice, add weekly bills across payday and test a second account. Compare Home, /budget/limit, /insights and /profile/forecast-inputs after each change. Confirm payment and cash are counted once. Document any differences from fn_safe_daily_limit with expected and actual sen, add regression tests, and submit fixes for review without merging or sharing personal data.
 
 ### API and forecasting handoff
 

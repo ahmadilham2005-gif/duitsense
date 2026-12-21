@@ -222,3 +222,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private receipt research and OAuth credentials
+receipts/
+receipt_samples/
+labels.csv
+client_secret*.json
+token.json

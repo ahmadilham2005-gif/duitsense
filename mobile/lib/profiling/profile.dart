@@ -32,6 +32,8 @@ class Profile {
       trend = (data['weekly_trend'] as List).cast<Json>(),
       categories = (data['by_category'] as List).cast<Json>(),
       bills = (data['upcoming_bills'] as List).cast<Json>(),
+      remaining = data['remaining_today_cents'] as int?,
+      shortfall = data['shortfall'] == true,
       daily = data['safe_daily_limit_cents'] as int,
       spent = data['spent_today_cents'] as int,
       spendable = data['spendable_cents'] as int {
@@ -48,6 +50,8 @@ class Profile {
   final Json? forecast;
   final String? spendingType;
   final List<Json> trend, categories, bills;
+  final int? remaining;
+  final bool shortfall;
   final int daily, spent, spendable;
 
   int get days => inputs['days_remaining'];
