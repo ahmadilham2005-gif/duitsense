@@ -36,3 +36,7 @@ def install():
                 path = directory / line[4:]
                 db.execute(path.read_text())
                 print("Installed", path.name)
+
+
+if __name__ == "__main__":
+    install()

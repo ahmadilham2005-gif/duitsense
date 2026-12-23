@@ -1,5 +1,22 @@
 # DuitSense
 
+## Latest update · Cloud alerts and iOS fixes
+
+[Open DuitSense Alerts](https://duitsense-alerts.sirrcartierr.workers.dev/) · [Setup and tests](alerts-pwa/README.md)
+
+DuitSense Alerts is a separate Home Screen web app. A Cloudflare Worker sends Web Push and a Durable Object stores subscriptions and schedules reminders in Malaysia time. The Mac can be switched off. The Flutter app still uses its existing API and native notification configuration.
+
+| Feature | Verified status |
+| --- | --- |
+| iPhone Web Push | The deployed service received both display and tap confirmations from an Apple subscription. Install from Safari with **Share → Add to Home Screen**, then open the new icon, pair and enable notifications. |
+| Daily budget reminder | An opt-in reminder arrived in Chrome with the app page closed. Set a time on each device that needs a reminder. |
+| Automatic spending alerts | **Waiting for restricted database access and a verified active account.** Tests with fictional data covered 80% of the daily limit, reaching the limit, a shortfall and duplicate suppression. The deployed monitor is inactive. |
+| iOS startup and login | The launcher now runs the PostgreSQL installer before starting FastAPI. This fixes registration failures on a blank database even when the health endpoint returned success. Registration, cycle setup, login and session restoration were checked on a disposable profile. |
+| Gmail receipt review on iOS | A live read-only Gmail check returned two receipt candidates in the simulator. Neither was saved. OAuth client settings remain local. |
+| Native iOS push | A simulated notification appeared and opened the app. Live Firebase-to-APNs delivery still requires Apple push credentials, signing and Firebase configuration. |
+
+The backend suite passed 30 tests, including a new launcher regression test. The earlier Flutter run passed 17 tests and static analysis. The separate PWA checks are documented in [alerts-pwa](alerts-pwa/README.md). No Flutter source or shared database schema changes are required for this update.
+
 ## Version 1.0.2+3 · Android setup and test results
 
 DuitSense targets Android and iOS. The API client trims trailing slashes and rejects base URLs with user info, a query or a fragment. Android now skips the Google Services plugin when its local configuration is absent. It uses the DuitSense label, disables Android app backup, and denies cleartext traffic in release. The offline error screen scrolls within the safe area so Retry and Sign out stay accessible in short landscape windows.
@@ -105,7 +122,14 @@ On macOS, open Xcode once and install an iOS runtime under Settings → Componen
 ./Run-iOS.command
 ```
 
-This boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
+To keep the same disposable database while rebuilding the simulator app, run
+`DUITSENSE_LOCAL_PORT=8000 ./Run-iOS.command --server-only` in a separate
+terminal and use the simulator command above. Stop that server to discard
+the data. The launcher chooses a free port when the variable is unset.
+With the Firebase configuration below in place, use
+`DUITSENSE_PUSH=true ./Run-iOS.command` to opt into push registration.
+
+Running the launcher without `--server-only` boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
 
 ## Run the app
 
