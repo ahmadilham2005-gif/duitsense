@@ -38,6 +38,19 @@ def load_rows(csv_path: Path):
         return [{k: (v or "").strip() for k, v in row.items()} for row in reader]
 
 
+CATEGORIES = {
+    "Food & Drinks",
+    "Transport",
+    "Bills & Utilities",
+    "Subscriptions",
+    "Shopping",
+    "Education",
+    "Entertainment",
+    "Health",
+    "Savings",
+    "Other",
+}
+
 def validate(rows, clean_dir: Path, categories: set[str]):
     errors, good, seen = [], [], set()
     for i, r in enumerate(rows, start=2):  # row 1 is the header
@@ -109,11 +122,7 @@ def main():
 
     rows = load_rows(Path(args.csv))
     with psycopg.connect(url) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT name FROM categories WHERE user_id IS NULL")
-            categories = {name for (name,) in cur.fetchall()}
-
-        errors, good = validate(rows, Path(args.clean), categories)
+        errors, good = validate(rows, Path(args.clean), CATEGORIES)
         if errors:
             print(f"{len(errors)} problem(s) found. Nothing was inserted:\n")
             print("\n".join(errors))
