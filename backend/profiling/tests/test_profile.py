@@ -8,14 +8,13 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import ValidationError
-
 from auth import router as auth
 from auth import security
+from fastapi.testclient import TestClient
 from main import app
 from profiling import router
 from profiling.insights import cents, classify, summarize
+from pydantic import ValidationError
 
 TODAY = date(2026, 12, 14)
 HERE = Path(__file__).parent
@@ -77,6 +76,21 @@ def test_centroid_order_and_cold_start():
         classify([14] * 7 + [24] * 3, 20, Counter(food=72), 50)["spending_type"]
         == "balanced"
     )
+
+
+def test_combined_api_routes():
+    paths = app.openapi()["paths"]
+    for method, path in [
+        ("post", "/api/v1/auth/login"),
+        ("post", "/api/v1/budget/expenses"),
+        ("get", "/api/v1/budget/limit"),
+        ("get", "/api/v1/insights"),
+        ("get", "/api/v1/profile/forecast-inputs"),
+        ("get", "/notifications/{user_id}"),
+        ("put", "/notifications/{user_id}/prefs"),
+        ("post", "/notifications/{user_id}/check"),
+    ]:
+        assert method in paths[path]
 
 
 def test_auth_required():
@@ -337,6 +351,16 @@ def test_budget(database):
         assert inputs["current_balance_cents"] == 53769
         assert inputs["upcoming_bills_cents"] == 3000
 
+        # Only yesterday's expense feeds the seven-day baseline. Today's
+        # payment and spending have already reduced the current balance.
+        assert result["forecast"] is None
+        yesterday = (TODAY - timedelta(days=1)).isoformat()
+        past = {**expense, "expense_date": yesterday, "amount": "7.00"}
+        assert api.post("budget/expenses", json=past).status_code == 201
+        forecast = api.get("insights").json()["forecast"]
+        assert forecast["daily_spend_cents"] == 100
+        assert forecast["projected_balance_cents"] == 53769 - 700 - 3000 - 19 * 100
+
 
 def test_month_end_recovers_after_february():
     from budget.schedule import occurrences
@@ -357,7 +381,7 @@ def test_research_and_setup(database, tmp_path):
     )
     receipt = tmp_path / "001.txt"
     receipt.write_text("Cafe RM3.50")
-    assert list(load(tmp_path))[0][4] == Decimal("3.50")
+    assert next(load(tmp_path))[4] == Decimal("3.50")
     receipt.write_text("customer@example.org")
     with pytest.raises(ValueError):
         list(load(tmp_path))

@@ -67,7 +67,7 @@ Home shows the current plan and a seven-day chart. Expenses shows category total
 
 [Shared calculations](backend/profiling/insights.py) use integer sen. The signed before-buffer amount is current cash less savings and unpaid commitments, including overdue bills and excluding payday. Negative values set shortfall and reduce the daily allowance to zero. The existing spendable_cents field remains the buffered amount. New cycles default to 5%, existing cycles retain their setting. Divide the buffered amount by remaining Malaysia calendar days and round down. The PDF's remaining_today_cents subtracts today's non-bill expenses from that recalculated limit. This comparison never debits the ledger again.
 
-[Scheduling](backend/budget/schedule.py) creates one occurrence per due date through the first date on or after payday. Multiple weekly payments are reserved separately. Monthly dates recover after short months. Creating or editing a cycle extends active schedules. A payment locks the account, marks one occurrence paid, advances the next due date or retires a one-off bill, and writes one BILL expense in the same transaction. The next insights read rebuilds the profile cache. Completed days include actual bill expenses in historical spending. Forecasting receives raw cash and unpaid obligations separately, without the safety buffer. The optional forecast implementation remains on the forecasting branch.
+[Scheduling](backend/budget/schedule.py) creates one occurrence per due date through the first date on or after payday. Multiple weekly payments are reserved separately. Monthly dates recover after short months. Creating or editing a cycle extends active schedules. A payment locks the account, marks one occurrence paid, advances the next due date or retires a one-off bill, and writes one BILL expense in the same transaction. The next insights read rebuilds the profile cache. Completed days include actual bill expenses in historical spending. Forecasting receives raw cash and unpaid obligations separately, without the safety buffer. The [forecasting baseline](backend/forecasting/baseline.py) runs through the profiling module when completed days contain spending.
 
 ### API under /api/v1/budget
 
@@ -80,6 +80,12 @@ Send the existing bearer token. Every POST needs the current cycle_id. Use decim
 | POST /expenses | Positive amount, category and optional expense_date in this cycle through today. Reuses a personal or shared category or creates a personal one. |
 | POST /bills | Name in name, amount, due_date from today until before payday, and frequency ONCE, WEEKLY, MONTHLY or YEARLY |
 | POST /bills/{bill_id}/pay | Exact due_date from the list. A stale cycle or unavailable payment returns 409. |
+
+### Integration with notifications and receipt tools
+
+The API also serves the existing [notification routes](backend/notifications/router.py) under `/notifications/{user_id}`. They expect UUIDs and the separate `profiles` schema. Dashboard reminders remain local. Connecting those alerts to budget accounts requires an authenticated account mapping and a shared limit calculation.
+
+The team’s [receipt loader](tools/load_receipts.py) uses a different CSV format and the original `receipt_samples` table. Follow its instructions for that dataset. The optional research workflow below uses a separate schema.
 
 ### Database review and remaining work
 
@@ -109,7 +115,7 @@ Cycle requests use decimal RM amounts in `income_amount`, `opening_balance`, `pr
 
 The input contract supplies `daily_spending_cents`, `current_balance_cents`, `protected_savings_cents`, `upcoming_bills_cents` and `days_remaining`. The series contains up to 30 completed days of the current cycle in date order and fills missing dates with zeros. Today affects the balance but stays out of the historical average. The buffer applies to the spending limit only.
 
-The forecasting implementation is developed separately. If `backend/forecasting/baseline.py` is installed and there is completed spending history, the dashboard uses its careful, normal and excessive scenarios. Otherwise `forecast` is null and the app explains why. This module never writes to the separate `forecasts` table.
+With spending on at least one completed day, the dashboard shows careful, normal and excessive scenarios. Otherwise `forecast` is null and the app explains why. This module never writes to the separate `forecasts` table.
 
 ### Spending profile
 
