@@ -33,3 +33,9 @@ Only use an approved test Firebase project and a disposable account. The automat
 2. Stop any previous manual runner. From the root in an activated backend environment run `python tools/local_qa/runner.py serve --firebase`. This verifies matching project IDs and package locally before enabling live sends. It cannot verify IAM privileges.
 3. In a second terminal from mobile run `flutter run -d emulator-5554 --dart-define=DUITSENSE_API_URL=http://10.0.2.2:8000/api/v1 --dart-define=DUITSENSE_PUSH=true`. A full launch is required. Use a synthetic profile and allow notifications. Wait for "Push registration saved by DuitSense." Refresh to retry after a failure.
 4. After registration, create a new bill due today outside quiet hours. Refresh Alerts. Confirm a new history entry and the foreground banner. Tap View to check routing. A saved entry alone does not prove delivery. For background testing, generate a different eligible alert from a second client while this one is backgrounded. Scheduled checks must use the same local database. Verify logout stops messages. Do not share tokens or identifiers in logs.
+
+### Android registration retest · 24 December 2026 (MYT)
+
+**PASS — device registration and backend sync.** On the Android 17 (API 37) emulator, the debug app at `6475ff5` ran with `DUITSENSE_PUSH=true` against the local FastAPI server. Flutter logged `Push registration saved by DuitSense.` after the authenticated device registration request succeeded.
+
+**BLOCKED — live delivery.** The local server had no Firebase sending credentials configured. Foreground and background delivery, notification taps and post-logout delivery suppression still need a live test. This registration check is separate from the automated Android journey, which runs with push disabled.
