@@ -290,7 +290,12 @@ class _ReceiptState extends State<ReceiptScreen> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Text(notice),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.mark_email_read_outlined),
+              title: Text(notice),
+            ),
+          ),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: busy ? null : connect,

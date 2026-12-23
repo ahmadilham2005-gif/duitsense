@@ -1,3 +1,5 @@
+import '../brand.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -82,20 +84,42 @@ class _LoginScreenState extends State<LoginScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: BoxConstraints(maxWidth: 420),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'DuitSense',
-                      style: text.headlineLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.primary,
+                    Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: const Color(0xff101936),
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: const CustomPaint(
+                        painter: BrandWaves(),
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Brand(size: 54),
+                              SizedBox(height: 12),
+                              Text(
+                                'DuitSense',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -1.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 20),
                     Text(
                       _isRegister
                           ? 'Create an account to plan your money until payday.'

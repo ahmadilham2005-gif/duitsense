@@ -71,7 +71,7 @@ class AlertHistory extends StatelessWidget {
               children: [
                 for (final alert in snapshot.data!)
                   ListTile(
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.all(12),
                     leading: Icon(
                       alert['priority'] == 'urgent'
                           ? Icons.warning_amber
