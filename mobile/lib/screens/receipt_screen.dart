@@ -34,13 +34,26 @@ String? receiptDay(String text) {
       parts[1] = month;
     }
     const names = [
-      'january', 'february', 'march', 'april', 'may', 'june',
-      'july', 'august', 'september', 'october', 'november', 'december',
+      'january',
+      'february',
+      'march',
+      'april',
+      'may',
+      'june',
+      'july',
+      'august',
+      'september',
+      'october',
+      'november',
+      'december',
     ];
     final name = parts[1].toLowerCase();
-    final month = int.tryParse(name) ??
+    final month =
+        int.tryParse(name) ??
         names.indexWhere((m) => m == name || m.substring(0, 3) == name) + 1;
-    days.add("${parts[2]}-${month.toString().padLeft(2, '0')}-${parts[0].padLeft(2, '0')}");
+    days.add(
+      "${parts[2]}-${month.toString().padLeft(2, '0')}-${parts[0].padLeft(2, '0')}",
+    );
   }
   if (days.length != 1) return null;
   final date = DateTime.tryParse(days.single);
@@ -48,8 +61,13 @@ String? receiptDay(String text) {
 }
 
 const receiptCategories = [
-  'Food', 'Transport', 'Shopping', 'Education', 'Utilities',
-  'Entertainment', 'Other',
+  'Food',
+  'Transport',
+  'Shopping',
+  'Education',
+  'Utilities',
+  'Entertainment',
+  'Other',
 ];
 
 bool validReceiptAmount(String value) {
@@ -100,22 +118,36 @@ Json? parseReceipt(String text) {
         caseSensitive: false,
       ).hasMatch(merchant)
       ? 'Food'
-      : RegExp('bus|train|taxi|grab|rapid penang|rapid kl|fuel|parking', caseSensitive: false).hasMatch(merchant)
+      : RegExp(
+          'bus|train|taxi|grab|rapid penang|rapid kl|fuel|parking',
+          caseSensitive: false,
+        ).hasMatch(merchant)
       ? 'Transport'
       : RegExp('shop|store|lazada', caseSensitive: false).hasMatch(merchant)
       ? 'Shopping'
-      : RegExp('book|stationery|university', caseSensitive: false).hasMatch(merchant)
+      : RegExp(
+          'book|stationery|university',
+          caseSensitive: false,
+        ).hasMatch(merchant)
       ? 'Education'
-      : RegExp('electricity|internet|mobile data|water', caseSensitive: false).hasMatch(merchant)
+      : RegExp(
+          'electricity|internet|mobile data|water',
+          caseSensitive: false,
+        ).hasMatch(merchant)
       ? 'Utilities'
       : RegExp('cinema|streaming', caseSensitive: false).hasMatch(merchant)
       ? 'Entertainment'
       : 'Other';
   final day = receiptDay(text);
   final value = amount[2]!.replaceAll(',', '');
-  final valid = day != null && !unsafe && validReceiptAmount(value) &&
-      RegExp(r'\b(receipt|paid|payment|debited|purchase)\b', caseSensitive: false)
-          .hasMatch(text);
+  final valid =
+      day != null &&
+      !unsafe &&
+      validReceiptAmount(value) &&
+      RegExp(
+        r'\b(receipt|paid|payment|debited|purchase)\b',
+        caseSensitive: false,
+      ).hasMatch(text);
   return {
     'merchant': merchant,
     'amount': value,
@@ -133,7 +165,9 @@ Json? parseReceipt(String text) {
 
 String receiptHtml(String raw) {
   final doc = html.parse(raw);
-  doc.querySelectorAll('script,style,noscript,iframe').forEach((element) => element.remove());
+  doc
+      .querySelectorAll('script,style,noscript,iframe')
+      .forEach((element) => element.remove());
   for (final e in doc.querySelectorAll('br,p,div,tr,td')) {
     e.append(html.parseFragment('\n'));
   }
@@ -147,7 +181,8 @@ Future<String> receiptBody(
 }) async {
   if (depth > 12) throw const FormatException('MIME nesting limit');
   final type = part['mimeType'];
-  if (type == 'application/pdf' && defaultTargetPlatform != TargetPlatform.iOS) {
+  if (type == 'application/pdf' &&
+      defaultTargetPlatform != TargetPlatform.iOS) {
     return '';
   }
   if (type == 'application/pdf' ||
@@ -206,9 +241,11 @@ class _ReceiptState extends State<ReceiptScreen> {
         ? androidClient.trim()
         : await _channel.invokeMethod<String>('clientId');
     if (id == null || !id.endsWith('.apps.googleusercontent.com')) {
-      throw ApiError(android
-          ? 'Gmail is not configured. Set GMAIL_SERVER_CLIENT_ID to the Web OAuth client ID.'
-          : 'Set the iOS Google OAuth client and callback scheme first.');
+      throw ApiError(
+        android
+            ? 'Gmail is not configured. Set GMAIL_SERVER_CLIENT_ID to the Web OAuth client ID.'
+            : 'Set the iOS Google OAuth client and callback scheme first.',
+      );
     }
     try {
       await (_initialization ??= android
@@ -235,6 +272,7 @@ class _ReceiptState extends State<ReceiptScreen> {
       if (mounted) setState(() => busy = false);
     }
   }
+
   String notice =
       'Use a dedicated test Gmail inbox. Read-only access checks up to ten matching messages. Only confirmed expense fields and a duplicate check ID leave this device for DuitSense.';
   @override
@@ -400,9 +438,8 @@ class _ReceiptState extends State<ReceiptScreen> {
         'amount': row['amount'],
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Expense imported')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Expense imported')));
         Navigator.pop(context, true);
       }
     } on ApiError catch (e) {
@@ -522,8 +559,8 @@ class _ReviewState extends State<_Review> {
           initialValue: day,
           decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
           onChanged: (value) => day = value.trim(),
-          validator: (_) => receiptDay(day) == day &&
-                  !DateTime.parse(day).isAfter(todayMY())
+          validator: (_) =>
+              receiptDay(day) == day && !DateTime.parse(day).isAfter(todayMY())
               ? null
               : 'Use a valid date through today.',
         ),

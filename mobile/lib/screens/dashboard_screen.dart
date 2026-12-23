@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+
 import 'receipt_screen.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
