@@ -10,5 +10,13 @@ create table public.user_profile (
     computed_at timestamptz not null default now()
 );
 alter table public.user_profile enable row level security;
-revoke all on public.user_profile from public, anon, authenticated;
+revoke all on public.user_profile FROM PUBLIC;
+DO $$
+DECLARE
+    client_role text;
+BEGIN
+    FOR client_role IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated') LOOP
+        EXECUTE format('revoke all on public.user_profile FROM %I', client_role);
+    END LOOP;
+END $$;
 commit;

@@ -6,6 +6,21 @@ import 'package:material_ui/material_ui.dart';
 
 class Recorder extends ApiService {
   final calls = <Json>[];
+
+  @override
+  Future<Json> checkAlerts(int id) async {
+    calls.add({'check': id});
+    return {};
+  }
+
+  @override
+  Future<List<Json>> history(int id) async => [
+    {
+      'message': 'Limit warning',
+      'priority': 'urgent',
+      'sent_at': '2026-12-23T17:00:00Z',
+    },
+  ];
   @override
   Future<Json> budget(String path, Json data) async {
     calls.add({'path': path, ...data});
@@ -14,6 +29,33 @@ class Recorder extends ApiService {
 }
 
 void main() {
+  testWidgets(
+    'signed-in dashboard checks alerts and shows dated history in MYT',
+    (tester) async {
+      final api = Recorder();
+      addTearDown(api.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DashboardScreen(
+            api: api,
+            userId: 42,
+            data: sampleProfile(),
+            name: 'Test',
+            onLogout: () {},
+            onRefresh: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.calls.single['check'], 42);
+      await tester.tap(find.text('Alerts'));
+      await tester.pumpAndSettle();
+      expect(find.text('Limit warning'), findsOneWidget);
+      expect(find.text('24 Dec 2026'), findsOneWidget);
+      expect(find.byTooltip('Notification settings'), findsOneWidget);
+    },
+  );
+
   testWidgets('expense validation, authenticated save and refresh', (
     tester,
   ) async {

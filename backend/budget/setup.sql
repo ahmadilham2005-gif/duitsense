@@ -20,8 +20,15 @@ alter table public.expense enable row level security;
 alter table public.bill enable row level security;
 alter table public.bill_payment enable row level security;
 alter table public.category enable row level security;
-revoke all on public.expense, public.bill, public.bill_payment, public.category
-    from public, anon, authenticated;
+revoke all on public.expense, public.bill, public.bill_payment, public.category FROM PUBLIC;
+DO $$
+DECLARE
+    client_role text;
+BEGIN
+    FOR client_role IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated') LOOP
+        EXECUTE format('revoke all on public.expense, public.bill, public.bill_payment, public.category FROM %I', client_role);
+    END LOOP;
+END $$;
 insert into public.category(user_id,name)
 select null,'Transfers' where not exists(
     select 1 from public.category where user_id is null and lower(name)='transfers');

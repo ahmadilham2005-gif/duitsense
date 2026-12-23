@@ -1,0 +1,7 @@
+-- Run with psql in a new empty database as its owner.
+\set ON_ERROR_STOP on
+\ir 000_core.sql
+\ir ../../profiling/user_profile.sql
+\ir ../../budget/setup.sql
+\ir 001_safe_daily_limit_view.sql
+\ir 002_notifications_forecasts.sql

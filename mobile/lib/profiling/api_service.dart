@@ -68,6 +68,30 @@ class ApiService {
   }
 
   Future<Json> me() => _request('GET', '/auth/me');
+
+  Future<Json> checkAlerts(int id) =>
+      _request('POST', '/notifications/$id/check');
+
+  Future<List<Json>> history(int id) async {
+    final data = await _send('GET', '/notifications/$id');
+    if (data is! List || data.any((row) => row is! Json)) {
+      throw const ApiError('Could not read your alert history.');
+    }
+    return data.cast<Json>();
+  }
+
+  Future<Json> preferences(int id) =>
+      _request('GET', '/notifications/$id/prefs');
+
+  Future<Json> updatePreferences(int id, Json values) =>
+      _request('PUT', '/notifications/$id/prefs', body: values);
+
+  Future<Json> device(int id, String fid, {bool remove = false}) => _request(
+    remove ? 'DELETE' : 'PUT',
+    '/notifications/$id/devices',
+    body: {'fid': fid},
+  );
+
   Future<Json?> activeCycle() async {
     try {
       return await _request('GET', '/profile/cycle/active');
@@ -85,6 +109,19 @@ class ApiService {
       : _request('PUT', '/profile/cycle/$id', body: data);
 
   Future<Json> _request(
+    String method,
+    String path, {
+    Json? body,
+    bool signedIn = true,
+  }) async {
+    final data = await _send(method, path, body: body, signedIn: signedIn);
+    if (data is! Json) {
+      throw const ApiError('DuitSense returned an unreadable response.');
+    }
+    return data;
+  }
+
+  Future<Object?> _send(
     String method,
     String path, {
     Json? body,
@@ -123,7 +160,6 @@ class ApiService {
         throw ApiError(message, status);
       }
       final data = jsonDecode(utf8.decode(response.bodyBytes));
-      if (data is! Json) throw const FormatException();
       return data;
     } on TimeoutException {
       throw const ApiError(

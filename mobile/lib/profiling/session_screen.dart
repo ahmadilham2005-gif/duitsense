@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/dashboard_screen.dart';
 import '../screens/login_screen.dart';
+import '../push_service.dart';
 import '../screens/profile_setup_screen.dart';
 import 'api_service.dart';
 import 'profile.dart';
@@ -22,6 +25,9 @@ class _SessionScreenState extends State<SessionScreen> {
   String name = '';
   String? notice;
   bool demo = false;
+  final push = PushService();
+  int? userId;
+  int alertOpens = 0;
 
   @override
   void initState() {
@@ -31,6 +37,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   @override
   void dispose() {
+    push.dispose();
     if (widget.service == null) api.close();
     super.dispose();
   }
@@ -46,13 +53,24 @@ class _SessionScreenState extends State<SessionScreen> {
   Future<void> _load() async {
     show(_Page.loading);
     profile = null;
+    alertOpens = 0;
     try {
       if (!await api.restore()) return show(_Page.login);
       final me = await api.me();
+      if (!mounted) return;
+      userId = me['user_id'] as int?;
       name = me['display_name'] as String? ?? 'there';
       try {
         profile = Profile.fromJson(await api.insights());
         show(_Page.home);
+        final uid = userId;
+        if (mounted && uid != null) {
+          unawaited(
+            push.registerForUser(api, uid, () {
+              if (mounted && userId == uid) setState(() => alertOpens++);
+            }),
+          );
+        }
       } on ApiError catch (e) {
         if (e.status != 404 && e.status != 409) rethrow;
         // Distinguish a missing endpoint from a missing cycle.
@@ -79,7 +97,15 @@ class _SessionScreenState extends State<SessionScreen> {
     profile = null;
     name = '';
     try {
-      if (!demo) await api.logout();
+      userId = null;
+      alertOpens = 0;
+      if (!demo) {
+        try {
+          await push.stop(api);
+        } finally {
+          await api.logout();
+        }
+      }
       demo = false;
       show(_Page.login, message);
     } catch (_) {
@@ -139,6 +165,8 @@ class _SessionScreenState extends State<SessionScreen> {
     _Page.home => DashboardScreen(
       api: demo ? null : api,
       data: profile!,
+      userId: userId,
+      alertOpens: alertOpens,
       name: name,
       onLogout: _logout,
       onRefresh: demo ? null : _load,
