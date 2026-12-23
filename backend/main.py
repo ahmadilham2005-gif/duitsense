@@ -14,6 +14,7 @@ app = FastAPI(title="DuitSense API")
 
 app.include_router(auth_router)
 app.include_router(budget_router)
+app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(notifications_router)
 app.include_router(profiling_router)
 

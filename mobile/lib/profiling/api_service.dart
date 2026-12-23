@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../push_service.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -36,7 +38,44 @@ class ApiService {
     return _token != null;
   }
 
+  int? userId;
+  Future<void> enablePush(int uid) async {
+    if (uid == userId) return;
+    userId = uid;
+    await PushService.registerForUser((token) async {
+      if (userId == uid) {
+        await _request(
+          'POST',
+          '/notifications/$uid/fcm-token',
+          body: {'fcm_token': token},
+        );
+      }
+    });
+  }
+
+  Future<List<dynamic>> alerts() async {
+    final id = userId;
+    if (id == null) return [];
+    await _request('POST', '/notifications/$id/check');
+    final data = await _request('GET', '/notifications/$id');
+    return data['notifications'] as List;
+  }
+
   Future<void> logout() async {
+    final uid = userId;
+    userId = null;
+    await PushService.stop();
+    if (uid != null && _token != null) {
+      try {
+        await _request(
+          'POST',
+          '/notifications/$uid/fcm-token',
+          body: {'fcm_token': null},
+        ).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        /* Expired and offline sessions must still clear locally. */
+      }
+    }
     _token = null;
     await _storage.delete(key: _key);
   }
@@ -114,6 +153,7 @@ class ApiService {
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',
+          409 when path == '/budget/receipts' => 'Already imported or cycle changed. Refresh to check.',
           409 when !signedIn =>
             'This email is already registered. Log in instead.',
           409 => 'The active cycle changed. Refresh your dashboard.',
@@ -123,6 +163,9 @@ class ApiService {
         throw ApiError(message, status);
       }
       final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (data is List && path.startsWith('/notifications/')) {
+        return {'notifications': data};
+      }
       if (data is! Json) throw const FormatException();
       return data;
     } on TimeoutException {

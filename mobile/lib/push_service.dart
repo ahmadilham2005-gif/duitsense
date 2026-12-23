@@ -4,58 +4,80 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-/// Sends the device token to the backend (use your existing API client and
-/// attach the logged-in user's JWT there).
 typedef TokenSender = Future<void> Function(String token);
 
 class PushService {
-  static StreamSubscription<String>? _refreshSub;
+  static StreamSubscription<String>? _refresh;
+  static bool _ready = false;
+  static int _generation = 0;
+  static final openAlerts = ValueNotifier<int?>(null);
 
-  /// Call once in main(), before runApp():
-  ///   WidgetsFlutterBinding.ensureInitialized();
-  ///   await PushService.init();
   static Future<void> init() async {
+    if (kIsWeb ||
+        ![
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        ].contains(defaultTargetPlatform)) {
+      return;
+    }
     try {
       await Firebase.initializeApp();
-    } catch (e) {
-      // Never let a push problem stop the app from starting.
-      debugPrint('Firebase init failed: $e');
+      _ready = true;
+      final messaging = FirebaseMessaging.instance;
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      FirebaseMessaging.onMessageOpenedApp.listen(_open);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) _open(initial);
+    } catch (_) {
+      debugPrint('Push unavailable. Local account features remain available.');
     }
   }
 
-  /// Call after a successful login.
+  static void _open(RemoteMessage message) {
+    openAlerts.value = int.tryParse(message.data['user_id'] ?? '');
+  }
+
   static Future<void> registerForUser(TokenSender sendToken) async {
+    if (!_ready) return;
+    final generation = ++_generation;
     try {
       final messaging = FirebaseMessaging.instance;
-
-      final settings = await messaging.requestPermission();
-      if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        debugPrint('Push permission denied by the user');
+      final permission = await messaging.requestPermission();
+      if (generation != _generation ||
+          permission.authorizationStatus == AuthorizationStatus.denied) {
         return;
       }
-
-      final token = await messaging.getToken();
-      debugPrint('FCM token: $token'); // handy for the Firebase test message
-      if (token != null) await sendToken(token);
-
-      // Tokens can change, so keep the backend up to date.
-      await _refreshSub?.cancel();
-      _refreshSub = messaging.onTokenRefresh.listen((t) {
-        sendToken(t).catchError((Object e) => debugPrint('Token update failed: $e'));
+      await _refresh?.cancel();
+      if (generation != _generation) return;
+      _refresh = messaging.onRegistered.listen((token) async {
+        if (generation != _generation) return;
+        try {
+          await sendToken(token);
+        } catch (_) {
+          debugPrint('Device registration failed.');
+        }
       });
-    } catch (e) {
-      debugPrint('Push registration failed: $e');
+      await messaging.register();
+    } catch (_) {
+      debugPrint('Push unavailable on this device.');
     }
   }
 
-  /// Messages that arrive while the app is open (Android does not show these
-  /// as system notifications by itself, so show a SnackBar or dialog).
-  static Stream<RemoteMessage> get foregroundMessages =>
-      FirebaseMessaging.onMessage;
-
-  /// Call on logout so the old account stops being updated.
   static Future<void> stop() async {
-    await _refreshSub?.cancel();
-    _refreshSub = null;
+    ++_generation;
+    openAlerts.value = null;
+    await _refresh?.cancel();
+    _refresh = null;
+    if (_ready) {
+      try {
+        await FirebaseMessaging.instance.unregister().timeout(
+          const Duration(seconds: 3),
+        );
+      } catch (_) {}
+    }
   }
 }

@@ -134,3 +134,22 @@ def pay(bill_id: int, body: Payment, db: Session):
         (bill_id, bill_id, uid),
     )
     return record(cur, uid, cycle, today, paid["amount"], "Bills", "BILL")
+
+
+class Receipt(Expense):
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expense_date: date
+
+
+@router.post("/receipts", status_code=201)
+def import_reviewed(body: Receipt, db: Session):
+    cur, uid, cycle, _ = db
+    check(body, cycle)
+    cur.execute(
+        """INSERT INTO receipt_imports(user_id,fingerprint) VALUES (%s,%s)
+        ON CONFLICT DO NOTHING RETURNING user_id""",
+        (uid, body.fingerprint),
+    )
+    if not cur.fetchone():
+        raise HTTPException(409, "Receipt already imported.")
+    return expense(body, db)

@@ -13,20 +13,24 @@
 
 BEGIN;
 
+-- A fresh install has no legacy tables. Refuse to replace populated tables.
 DO $$
+DECLARE
+    item text;
+    populated boolean;
 BEGIN
-    IF (SELECT count(*) FROM notifications) > 0
-    OR (SELECT count(*) FROM forecasts) > 0
-    OR (SELECT count(*) FROM device_tokens) > 0
-    OR (SELECT count(*) FROM notification_preferences) > 0 THEN
-        RAISE EXCEPTION 'One of the old notification/forecast tables has data. Stop and check with the team.';
-    END IF;
+    FOREACH item IN ARRAY ARRAY['notifications','forecasts','device_tokens','notification_preferences']
+    LOOP
+        IF to_regclass('public.' || item) IS NOT NULL THEN
+            EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', item) INTO populated;
+            IF populated THEN
+                RAISE EXCEPTION 'Refusing to replace populated table %', item;
+            END IF;
+        END IF;
+    END LOOP;
 END $$;
 
-DROP TABLE notifications;
-DROP TABLE forecasts;
-DROP TABLE device_tokens;
-DROP TABLE notification_preferences;
+DROP TABLE IF EXISTS public.notifications, public.forecasts, public.device_tokens, public.notification_preferences;
 
 -- Notification history. Columns match the router's INSERT:
 --   (user_id, type, priority, message, sent_at)

@@ -1,3 +1,5 @@
+import 'receipt_screen.dart';
+import '../push_service.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
 
@@ -29,6 +31,30 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   int tab = 0;
+  late final history = widget.api?.alerts();
+
+  @override
+  void initState() {
+    super.initState();
+    history?.ignore();
+    PushService.openAlerts.addListener(_openAlerts);
+    _openAlerts();
+  }
+
+  void _openAlerts() {
+    final target = PushService.openAlerts.value;
+    if (target != null && target == widget.api?.userId) {
+      setState(() => tab = 4);
+      PushService.openAlerts.value = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    PushService.openAlerts.removeListener(_openAlerts);
+    super.dispose();
+  }
+
   Future<void> entry([Json? payment]) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -127,6 +153,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       label: Text(tab == 1 ? 'Add expense' : 'Add bill'),
                     ),
                   ),
+                if (tab == 1 && widget.api != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.mail_outline),
+                    label: const Text('Review email receipts'),
+                    onPressed: () async {
+                      final saved = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ReceiptScreen(
+                            widget.api!,
+                            data.cycle['cycle_id'],
+                          ),
+                        ),
+                      );
+                      if (mounted && saved == true) widget.onRefresh?.call();
+                    },
+                  ),
                 if (tab == 1 || tab == 3) ...[
                   if (tab == 3) ...[
                     Text(data.label, style: text.headlineSmall),
@@ -172,6 +215,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                 ],
                 if (tab == 4) ...[
+                  if (history != null)
+                    FutureBuilder<List<dynamic>>(
+                      future: history,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const Text(
+                            'Could not load saved alerts. Refresh to retry.',
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const LinearProgressIndicator();
+                        }
+                        return Column(
+                          children: [
+                            for (final alert in snapshot.data!)
+                              ListTile(
+                                title: Text(alert['message']),
+                                subtitle: Text(
+                                  DateTime.parse(alert['sent_at'])
+                                      .toLocal()
+                                      .toString()
+                                      .split('.')
+                                      .first,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
                   Text('Cycle reminders', style: text.titleLarge),
                   const SizedBox(height: 12),
                   if (data.spendable == 0)

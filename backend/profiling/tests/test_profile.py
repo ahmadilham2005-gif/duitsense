@@ -402,3 +402,124 @@ def test_research_and_setup(database, tmp_path):
             ).fetchone()[0]
             == 1
         )
+
+
+@pytest.mark.parametrize("prefix", ["/notifications", "/api/v1/notifications"])
+def test_alert_ownership(prefix, monkeypatch):
+    monkeypatch.setattr(security, "JWT_SECRET", secrets.token_hex(32))
+    with TestClient(app) as api:
+        for method, suffix, body in [
+            ("GET", "", None),
+            ("POST", "/check", None),
+            ("PUT", "/prefs", {"limit": False}),
+            ("POST", "/fcm-token", {"fcm_token": "test-device"}),
+        ]:
+            url = f"{prefix}/7{suffix}"
+            assert api.request(method, url, json=body).status_code == 401
+            headers = {"Authorization": "Bearer " + security.create_token(8)}
+            assert (
+                api.request(method, url, json=body, headers=headers).status_code == 403
+            )
+
+
+def test_alerts_and_receipts(database, monkeypatch):
+    from notifications import router as alerts
+    from datetime import datetime, time
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 14, 14, tzinfo=tz)
+
+    monkeypatch.setattr(alerts, "datetime", Clock)
+    monkeypatch.setattr(alerts, "get_connection", database)
+    assert alerts._is_in_quiet_hours(time(1), time(22), time(7))
+    assert not alerts._is_in_quiet_hours(time(12), time(22), time(7))
+    with database() as db:
+        sql = HERE.parents[1] / "database/postgres"
+        tables = (sql / "002_notifications_forecasts.sql").read_text()
+        db.execute(
+            tables[
+                tables.index("CREATE TABLE notifications") : tables.index(
+                    "-- Same protection"
+                )
+            ]
+        )
+        imports = (sql / "004_import.sql").read_text()
+        db.execute(imports.split("ALTER TABLE")[0].replace("public.", ""))
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        user = api.post(
+            "auth/register",
+            json={
+                "email": "test@example.org",
+                "display_name": "QA",
+                "password": "test-password",
+            },
+        ).json()
+        api.headers.update({"Authorization": "Bearer " + user["access_token"]})
+        path = f"notifications/{user['user_id']}"
+        cycle = api.post(
+            "profile/cycle",
+            json={
+                **BODY,
+                "opening_balance": 590,
+                "protected_savings": 100,
+                "buffer_pct": 5,
+                "next_payday": "2027-01-02",
+            },
+        ).json()
+        key = {"cycle_id": cycle["cycle_id"]}
+        bill = api.post(
+            "budget/bills",
+            json={**key, "amount": "50", "due_date": TODAY.isoformat(), "name": "Rent"},
+        ).json()
+        assert (
+            api.post(
+                f"budget/bills/{bill['bill_id']}/pay",
+                json={**key, "due_date": TODAY.isoformat()},
+            ).status_code
+            == 200
+        )
+        assert api.post(path + "/check").json()["created_count"] == 0
+        receipt = {
+            **key,
+            "fingerprint": "a" * 64,
+            "category": "Food",
+            "expense_date": TODAY.isoformat(),
+            "amount": "2.00",
+        }
+        assert api.post("budget/receipts", json=receipt).status_code == 201
+        assert api.post("budget/receipts", json=receipt).status_code == 409
+        assert api.get("insights").json()["remaining_today_cents"] == 1990
+        assert (
+            api.post(
+                "budget/expenses",
+                json={
+                    **key,
+                    "category": "Food",
+                    "expense_date": (TODAY - timedelta(days=1)).isoformat(),
+                    "amount": "0.50",
+                },
+            ).status_code
+            == 201
+        )
+        with database() as db:
+            db.execute(
+                "INSERT INTO forecasts(user_id,will_last,projected_balance) VALUES (%s,false,-25)",
+                (user["user_id"],),
+            )
+        result = api.post(path + "/check").json()
+        assert [n["type"] for n in result["notifications"]] == ["anomaly"]
+        assert api.post(path + "/check").json()["created_count"] == 0
+        for token in ["test-device", None]:
+            assert (
+                api.post(path + "/fcm-token", json={"fcm_token": token}).status_code
+                == 200
+            )
+        with database() as db:
+            assert (
+                db.execute("SELECT fcm_token FROM notification_preferences").fetchone()[
+                    0
+                ]
+                is None
+            )

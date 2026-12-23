@@ -4,6 +4,18 @@ DuitSense helps students plan spending until payday. The **User Profiling and Da
 
 [Mobile source](mobile/lib) · [Profiling API](backend/profiling) · [K-Means notebook](backend/profiling/spending_profiles.ipynb) · [Teammate prompt](backend/profiling/HANDOFF.md)
 
+## Run locally on an iPhone Simulator
+
+On macOS, open Xcode once and install an iOS runtime under Settings → Components. Create an iPhone in Devices and Simulators. Confirm that `xcrun simctl list devices available` lists it. Install Flutter, Python 3.12 or uv, and native PostgreSQL tools or Node.js 22 with npm. From the repository root run:
+
+```sh
+./Run-iOS.command
+```
+
+This boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
+
+The [bootstrap script](backend/bootstrap_local.py) is only for empty local development databases. It uses the minimal numeric schema and local roles. Do not execute the bootstrap or legacy replacement migration 002 on a shared environment. For existing numeric installations review the updated 001 view, optional 003 research table, and additive 004 receipt ledger independently. No app startup migrations run.
+
 ## Run the app
 
 Use Flutter 3.50.2 with Dart 3.14.2, or a compatible SDK. Start an Android emulator and run these commands from the repository root.
@@ -50,7 +62,7 @@ The current login and pay-cycle routes use numeric `app_user.user_id` and `pay_c
 
 The opening balance already includes income. Subtract recorded expenses once, reserve savings and unpaid active bill payments due before payday, including overdue amounts, and apply the safety buffer to the non-negative remainder. Divide by the number of days left and round down to whole sen. For RM400 with RM50 protected, a 10% buffer, no bills and 10 days left, the daily limit is **RM31.50**. Today's spending already affects the balance. All dates follow Malaysia time.
 
-Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows local cycle reminders. Signed-in users can record expenses and schedule or pay bills. The demo remains read-only. Push delivery is separate.
+Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows local reminders and signed-in notification history. Signed-in users can record expenses and schedule or pay bills. The demo remains read-only. Push delivery is separate.
 
 ## Budgeting module
 
@@ -83,7 +95,11 @@ Send the existing bearer token. Every POST needs the current cycle_id. Use decim
 
 ### Integration with notifications and receipt tools
 
-The API also serves the existing [notification routes](backend/notifications/router.py) under `/notifications/{user_id}`. They expect UUIDs and the separate `profiles` schema. Dashboard reminders remain local. Connecting those alerts to budget accounts requires an authenticated account mapping and a shared limit calculation.
+The authenticated [notification routes](backend/notifications/router.py) use numeric account IDs at `/api/v1/notifications/{user_id}`. The original root prefix remains available with the same ownership checks. Dashboard refresh automatically requests an alert check. For background checks, schedule `python -m notifications.worker` from backend every few minutes. It evaluates active accounts with registered devices. Preferences accept paired quiet_start and quiet_end times in Malaysia time. Urgent history remains visible during quiet hours and remote delivery is suppressed.
+
+For physical iPhone push, set your own bundle identifier and signing team, add the matching GoogleService-Info.plist to Runner locally, enable the push capability in the Apple developer account and configure APNs in Firebase. Keep server credentials outside Git and point GOOGLE_APPLICATION_CREDENTIALS to the test service account. Firebase is optional for the local API. One device token is stored per account. Logout attempts to unregister and unlink it. Offline revocation and notification delivery require device testing.
+
+For iOS receipt review, enable Gmail API for a dedicated test OAuth client. Configure Runner build settings GMAIL_CLIENT_ID and GMAIL_REVERSED_ID for its bundle ID. In Expenses select **Review email receipts**. Read-only Gmail consent allows a search for up to ten recent matching messages. Review extracted amounts before confirming. Text, HTML and the first five text-bearing PDF pages (up to 2 MB per part) are read locally. Scanned images have no OCR. The parser is heuristic. Refunds, transfers, income, unsupported currencies and ambiguous totals should be reviewed without posting a debit. Only confirmed expense fields and a per-message fingerprint are submitted. Import requires migration 004. No inbox synchronization runs in the background.
 
 The team’s [receipt loader](tools/load_receipts.py) uses a different CSV format and the original `receipt_samples` table. Follow its instructions for that dataset. The optional research workflow below uses a separate schema.
 
@@ -93,7 +109,6 @@ The team’s [receipt loader](tools/load_receipts.py) uses a different CSV forma
 - Verify legacy bill amounts, frequencies and due dates before extending schedules. Unknown frequency rows retain only existing payment records. Edit tracking, cancellation and idempotency keys for expense and bill creation remain open. After a timeout, refresh before resubmitting. Test two staging accounts and compare the worked example with Arif's separate SQL function before retiring either schema.
 - Keep receipts outside this public repository. In a private folder use labels.csv with columns `filename,source_type,merchant,date,amount,category,direction`, numbered files like 001.txt, YYYY-MM-DD dates, positive amounts such as 12.50, and expense or income. Use the [loader's category list](backend/budget/samples.py). Review every redaction manually. The basic pattern check cannot guarantee anonymity. Never include credentials or raw messages.
 - From backend run `python -m budget.samples /private/path/receipts` for offline validation. For reviewed data only, provision [samples.sql](backend/budget/samples.sql) in a private research database, configure RESEARCH_DATABASE_URL on the server and append `--import-reviewed`. This stages rows separately from public.receipt_samples and app expenses. Existing filenames are skipped. Keep a held-out fifth of the sample set. Resolve the mapping to the team's original sample table before combining datasets.
-- Gmail OAuth, encrypted token storage, receipt parsing, duplicate detection and transfer/income/foreign-currency review remain separate work. The app does not read mail. A manually entered Transfers expense reduces cash like any other category. Do not enter internal transfers as spending.
 
 ### Review prompt for Arif
 

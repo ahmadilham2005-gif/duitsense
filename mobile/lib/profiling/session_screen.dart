@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/dashboard_screen.dart';
@@ -49,6 +51,7 @@ class _SessionScreenState extends State<SessionScreen> {
     try {
       if (!await api.restore()) return show(_Page.login);
       final me = await api.me();
+      if (me['user_id'] is int) unawaited(api.enablePush(me['user_id']));
       name = me['display_name'] as String? ?? 'there';
       try {
         profile = Profile.fromJson(await api.insights());

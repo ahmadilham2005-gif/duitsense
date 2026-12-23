@@ -1,3 +1,4 @@
+import PDFKit
 import Flutter
 import UIKit
 
@@ -12,5 +13,24 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DuitSenseReceipts") else { return }
+    let channel = FlutterMethodChannel(name: "duitsense/receipts", binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "clientId":
+        result(Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String)
+      case "pdf":
+        guard let input = call.arguments as? FlutterStandardTypedData,
+              input.data.count <= 2_000_000 else { result(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+          let document = PDFDocument(data: input.data)
+          let text = (0..<min(document?.pageCount ?? 0, 5)).compactMap {
+            document?.page(at: $0)?.string
+          }.joined(separator: "\n")
+          DispatchQueue.main.async { result(text) }
+        }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
