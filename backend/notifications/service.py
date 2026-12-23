@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -35,6 +35,28 @@ def candidates(cur, uid, plan, prefs):
     today = plan["as_of"]
     limit = plan["safe_daily_limit_cents"]
     spent = plan["non_bill_today_cents"]
+    if datetime.now(MALAYSIA).strftime("%H:%M") >= prefs.get("summary_time", "09:00"):
+        if prefs.get("savings") and plan["forecast_inputs"]["days_remaining"] == 1:
+            yield (
+                "savings",
+                "info",
+                "Payday is tomorrow. Review your protected savings.",
+            )
+        for kind, start, due in [
+            ("weekly", today - timedelta(days=7), today.weekday() == 0),
+            ("monthly", (today - timedelta(days=1)).replace(day=1), today.day == 1),
+        ]:
+            if due and prefs.get(kind):
+                cur.execute(
+                    "SELECT coalesce(sum(amount),0) AS total FROM expense WHERE user_id=%s AND expense_date>=%s AND expense_date<%s",
+                    (uid, start, today),
+                )
+                total = cur.fetchone()["total"]
+                yield (
+                    kind,
+                    "info",
+                    f"{kind.title()} spending from {start} to {today - timedelta(days=1)}: RM{total:.2f}",
+                )
     if prefs.get("limit", True):
         if plan["shortfall"]:
             yield (

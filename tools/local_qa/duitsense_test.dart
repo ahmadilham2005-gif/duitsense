@@ -115,7 +115,9 @@ void main() {
     await tab(4);
     await waitFor(find.text('Cycle reminders'),'Alerts');
     await tab(0);
-    await tap(find.byTooltip('Sign out'),'logout');
+    await tap(find.byTooltip('Profile & settings'),'settings');
+    await t.scrollUntilVisible(find.text('Sign out'),300,scrollable:find.byType(Scrollable).first);
+    await press('Sign out');
     await waitFor(find.text('Log in'),'login form');
     await fill(0,email);
     await fill(1,pw);

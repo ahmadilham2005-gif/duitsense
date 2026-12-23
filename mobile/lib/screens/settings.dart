@@ -1,3 +1,11 @@
+import '../profiling/profile.dart';
+import '../language.dart';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import 'account_tools.dart';
+
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 
 import 'receipt_screen.dart';
@@ -15,28 +23,32 @@ import 'alert_history.dart';
 import 'dashboard_screen.dart';
 
 class Initials extends StatelessWidget {
-  const Initials(this.name, this.radius, {super.key});
+  const Initials(this.name, this.radius, {super.key, this.avatar});
+  final String? avatar;
   final String name;
   final double radius;
   @override
   Widget build(BuildContext context) => CircleAvatar(
     radius: radius,
     backgroundColor: const Color(0xff42f0c1),
-    child: Text(
-      name
-          .trim()
-          .split(RegExp(r'\s+'))
-          .where((s) => s.isNotEmpty)
-          .take(2)
-          .map((s) => s.characters.first)
-          .join()
-          .toUpperCase(),
-      style: TextStyle(
-        color: const Color(0xff101936),
-        fontWeight: FontWeight.w800,
-        fontSize: radius * .76,
-      ),
-    ),
+    backgroundImage: avatar == null ? null : MemoryImage(base64Decode(avatar!)),
+    child: avatar != null
+        ? null
+        : Text(
+            name
+                .trim()
+                .split(RegExp(r'\s+'))
+                .where((s) => s.isNotEmpty)
+                .take(2)
+                .map((s) => s.characters.first)
+                .join()
+                .toUpperCase(),
+            style: TextStyle(
+              color: const Color(0xff101936),
+              fontWeight: FontWeight.w800,
+              fontSize: radius * .76,
+            ),
+          ),
   );
 }
 
@@ -47,7 +59,12 @@ class Settings extends StatelessWidget {
 
   Widget page(String title, List<Widget> Function(BuildContext) content) =>
       Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(
+          title: ListenableBuilder(
+            listenable: display,
+            builder: (_, child) => Text(tr(title)),
+          ),
+        ),
         body: Aurora(
           child: SafeArea(
             child: Center(
@@ -84,8 +101,8 @@ class Settings extends StatelessWidget {
     ]) => Card(
       child: ListTile(
         leading: Icon(icon),
-        title: Text(title),
-        subtitle: detail == null ? null : Text(detail),
+        title: Text(tr(title)),
+        subtitle: detail == null ? null : Text(tr(detail)),
         trailing: const Icon(Icons.chevron_right),
         onTap: tap,
       ),
@@ -93,7 +110,7 @@ class Settings extends StatelessWidget {
     Widget section(String title) => Padding(
       padding: const EdgeInsets.fromLTRB(6, 22, 0, 6),
       child: Text(
-        title,
+        tr(title),
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
           color: Theme.of(context).colorScheme.primary,
           fontWeight: FontWeight.bold,
@@ -108,8 +125,8 @@ class Settings extends StatelessWidget {
       String? note,
     ]) => Card(
       child: SwitchListTile(
-        title: Text(title),
-        subtitle: note == null ? null : Text(note),
+        title: Text(tr(title)),
+        subtitle: note == null ? null : Text(tr(note)),
         value: value,
         onChanged: (v) => display.change(ctx, key, v),
       ),
@@ -124,7 +141,7 @@ class Settings extends StatelessWidget {
         children: [
           for (final item in options.entries)
             ListTile(
-              title: Text(item.value),
+              title: Text(tr(item.value)),
               selected: value == item.key,
               trailing: value == item.key
                   ? const Icon(Icons.check_circle_outline)
@@ -145,7 +162,7 @@ class Settings extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  Initials(home.name, 34),
+                  Initials(home.name, 34, avatar: home.account['avatar']),
                   const SizedBox(height: 10),
                   Text(
                     home.name,
@@ -158,7 +175,7 @@ class Settings extends StatelessWidget {
                   ),
                   Text(
                     home.account['email'] ??
-                        'Read-only demo · temporary preferences',
+                        tr('Read-only demo · temporary preferences'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70),
                   ),
@@ -176,13 +193,21 @@ class Settings extends StatelessWidget {
                         );
                         if (saved == true && context.mounted) finish('refresh');
                       },
-                      child: const Text('Edit profile & password'),
+                      child: Text(tr('Edit profile & password')),
                     ),
                 ],
               ),
             ),
           ),
         ),
+        if (api != null) ...[
+          section('Account'),
+          row(
+            Icons.shield_outlined,
+            'Privacy & security',
+            () => tools(context, home, 'security'),
+          ),
+        ],
         section('Financial settings'),
         if (api != null) ...[
           row(
@@ -196,6 +221,28 @@ class Settings extends StatelessWidget {
             'Start new pay cycle',
             () => finish('new'),
           ),
+          row(
+            Icons.category_outlined,
+            'Manage categories',
+            () => tools(context, home, 'categories'),
+          ),
+          row(
+            Icons.wallet_outlined,
+            'Default payment method',
+            () => open(
+              'Default payment method',
+              (ctx) => [
+                choices(ctx, 'payment', display.values['payment'] ?? '', {
+                  '': 'Unspecified',
+                  'Cash': 'Cash',
+                  'Card': 'Card',
+                  'E-wallet': 'E-wallet',
+                  'Bank transfer': 'Bank transfer',
+                }),
+              ],
+            ),
+            display.values['payment'] ?? 'Unspecified',
+          ),
         ],
         row(
           Icons.timeline,
@@ -203,16 +250,20 @@ class Settings extends StatelessWidget {
           () => open(
             'Payday forecast',
             (ctx) => [
-              const Text(
-                'DuitSense averages up to seven completed days of spending. It subtracts projected spending and upcoming bills from your balance, then checks whether you can keep your protected savings. Careful assumes 20% less spending and excessive assumes 25% more.',
+              Text(
+                tr(
+                  'DuitSense averages up to seven completed days of spending. It subtracts projected spending and upcoming bills from your balance, then checks whether you can keep your protected savings. Careful assumes 20% less spending and excessive assumes 25% more.',
+                ),
               ),
               section('Forecast period'),
               choices(ctx, 'period', display.values['period'] ?? 'payday', {
                 'payday': 'Until payday',
                 for (final days in [7, 14, 30, 90]) '$days': '$days days',
               }),
-              const Text(
-                'Forecasts stop at payday because the next cycle’s income and bills are unknown.',
+              Text(
+                tr(
+                  'Forecasts stop at payday because the next cycle’s income and bills are unknown.',
+                ),
               ),
               section('Dashboard scenario'),
               choices(ctx, 'scenario', display.scenario, {
@@ -220,9 +271,25 @@ class Settings extends StatelessWidget {
                 'normal': 'Normal',
                 'excessive': 'Excessive',
               }),
-              const Text(
-                'This changes the dashboard estimate. Alerts still use normal spending.',
+              Text(
+                tr(
+                  'This changes the dashboard estimate. Alerts still use normal spending.',
+                ),
               ),
+              toggle(
+                ctx,
+                'Include recurring bills',
+                'recurring',
+                display.values['recurring'] != false,
+                'One-time bills always count.',
+              ),
+              if (api != null)
+                row(
+                  Icons.payments_outlined,
+                  'Expected income',
+                  () => editIncome(ctx),
+                  incomeSummary(),
+                ),
               toggle(
                 ctx,
                 'Spending profile tips',
@@ -244,6 +311,20 @@ class Settings extends StatelessWidget {
             ),
           ),
         section('App preferences'),
+        row(
+          Icons.language,
+          'Language',
+          () => open(
+            'Language',
+            (ctx) => [
+              choices(ctx, 'language', display.values['language'] ?? 'en', {
+                'en': 'English',
+                'ms': 'Bahasa Melayu',
+              }),
+            ],
+          ),
+          display.values['language'] == 'ms' ? 'Bahasa Melayu' : 'English',
+        ),
         toggle(
           context,
           'Hide amounts',
@@ -278,6 +359,19 @@ class Settings extends StatelessWidget {
           display.mode.name,
         ),
         section('Data & support'),
+        if (api != null)
+          row(
+            Icons.folder_outlined,
+            'Data management',
+            () => tools(context, home, 'data'),
+            'PDF, CSV, backup and restore',
+          ),
+        if (api != null)
+          row(
+            Icons.chat_bubble_outline,
+            'Send feedback',
+            () => tools(context, home, 'feedback'),
+          ),
         if (api != null &&
             !kIsWeb &&
             defaultTargetPlatform == TargetPlatform.iOS)
@@ -308,17 +402,26 @@ class Settings extends StatelessWidget {
                 'How do I record spending?': 'Use Expense for purchases. Add upcoming commitments under Bills and mark them paid there. On iOS, review email receipts in the expenses tab before saving.',
                 'What does confidence mean?': 'The forecast uses up to seven completed days of spending. Confidence reflects history length, not the probability of reaching payday.',
                 'Where are my settings saved?': 'Account details, pay cycles and alert preferences are on the server. Display preferences are stored on this device for each account.',
-                'How do I report a problem?': 'Contact your DuitSense project administrator with the app version and steps to reproduce the problem. Keep financial details and passwords private.',
+                'How do I report a problem?': 'Use Send feedback with the app version and steps to reproduce the problem. Keep financial details and passwords private.',
               }.entries)
                 Card(
                   child: ExpansionTile(
-                    title: Text(item.key),
+                    title: Text(tr(item.key)),
                     childrenPadding: const EdgeInsets.all(16),
-                    children: [Text(item.value)],
+                    children: [Text(tr(item.value))],
                   ),
                 ),
               const SizedBox(height: 20),
-              const Center(child: Text('DuitSense · 1.0.2 (3)')),
+              FutureBuilder(
+                future: PackageInfo.fromPlatform(),
+                builder: (ctx, s) => Center(
+                  child: Text(
+                    s.hasData
+                        ? 'DuitSense · ${s.data!.version} (${s.data!.buildNumber})'
+                        : 'DuitSense',
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -326,28 +429,101 @@ class Settings extends StatelessWidget {
         TextButton.icon(
           onPressed: () => finish('logout'),
           icon: const Icon(Icons.logout),
-          label: Text(api == null ? 'Exit demo' : 'Sign out'),
+          label: Text(tr(api == null ? 'Exit demo' : 'Sign out')),
         ),
       ],
     );
+  }
+
+  String incomeSummary() {
+    final expected = display.values['expected'];
+    final date = DateTime.tryParse(expected?['day'] ?? '');
+    if (date == null ||
+        expected['cycle'] != home.data.cycle['cycle_id'] ||
+        !date.isAfter(todayMY()) ||
+        !date.isBefore(home.data.payday)) {
+      return 'Forecast only. Expires on the selected date.';
+    }
+    return "${display.hidden ? '••••' : rm(expected['amount'])} · ${iso(date)}";
+  }
+
+  Future<void> editIncome(BuildContext ctx) async {
+    String amount = '';
+    final tomorrow = todayMY().add(const Duration(days: 1));
+    if (!tomorrow.isBefore(home.data.payday)) {
+      ScaffoldMessenger.of(ctx).showSnackBar(
+        SnackBar(content: Text(tr('No future dates before payday.'))),
+      );
+      return;
+    }
+    final value = await showDialog<int>(
+      context: ctx,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, update) => AlertDialog(
+          title: Text(tr('Expected income')),
+          content: TextField(
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: tr('Amount (RM)')),
+            onChanged: (v) => update(() => amount = v),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, 0),
+              child: Text(tr('Remove')),
+            ),
+            TextButton(
+              onPressed:
+                  RegExp(r'^\d{1,8}(\.\d{1,2})?$').hasMatch(amount) &&
+                      double.parse(amount) > 0
+                  ? () => Navigator.pop(
+                      dialog,
+                      (double.parse(amount) * 100).round(),
+                    )
+                  : null,
+              child: Text(tr('Choose date')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!ctx.mounted || value == null) return;
+    if (value == 0) {
+      await display.change(ctx, 'expected', {});
+      return;
+    }
+    final date = await showDatePicker(
+      context: ctx,
+      firstDate: tomorrow,
+      lastDate: home.data.payday.subtract(const Duration(days: 1)),
+      initialDate: tomorrow,
+    );
+    if (date != null && ctx.mounted) {
+      await display.change(ctx, 'expected', {
+        'cycle': home.data.cycle['cycle_id'],
+        'day': iso(date),
+        'amount': value,
+      });
+    }
   }
 
   Future<void> export(BuildContext context, ApiService api) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Copy private data?'),
-        content: const Text(
-          'Other apps may read your clipboard. This includes dates, amounts, categories, merchants and sources.',
+        title: Text(tr('Copy private data?')),
+        content: Text(
+          tr(
+            'Other apps may read your clipboard. This includes dates, amounts, categories, merchants and sources.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Copy CSV'),
+            child: Text(tr('Copy CSV')),
           ),
         ],
       ),
@@ -363,7 +539,7 @@ class Settings extends StatelessWidget {
     }
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: Text(tr(message))));
     }
   }
 }
@@ -381,6 +557,26 @@ class _EditProfileState extends State<EditProfile> {
   final data = <String, dynamic>{};
   String? error;
   bool busy = false;
+  Future<void> choosePhoto() async {
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 640,
+        maxHeight: 640,
+        imageQuality: 85,
+        requestFullMetadata: false,
+      );
+      if (image == null) return;
+      final bytes = await image.readAsBytes();
+      if (bytes.length > 1500000) throw const FormatException();
+      if (mounted) setState(() => data['avatar'] = base64Encode(bytes));
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Choose a smaller JPEG or PNG image.');
+      }
+    }
+  }
+
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
     form.currentState!.save();
@@ -392,7 +588,7 @@ class _EditProfileState extends State<EditProfile> {
       await widget.api.updateProfile(data);
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Profile updated')));
+          .showSnackBar(SnackBar(content: Text(tr('Profile updated'))));
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
@@ -420,23 +616,23 @@ class _EditProfileState extends State<EditProfile> {
             : key == 'phone'
             ? TextInputType.phone
             : TextInputType.text,
-        decoration: InputDecoration(labelText: title, counterText: ''),
+        decoration: InputDecoration(labelText: tr(title), counterText: ''),
         validator: (raw) {
           final v = secret ? raw! : raw!.trim();
           if (v.isEmpty) return optional ? null : 'Required';
           if (key == 'email' &&
               !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)) {
-            return 'Enter a valid email';
+            return tr('Enter a valid email');
           }
           if (key == 'phone' &&
               !RegExp(r'^\+?[0-9][0-9 ()-]{5,22}$').hasMatch(v)) {
-            return 'Check your phone number';
+            return tr('Check your phone number');
           }
           if (secret && utf8.encode(v).length > 72) {
-            return 'Use at most 72 bytes';
+            return tr('Use at most 72 bytes');
           }
           if (key == 'new_password' && v.length < 8) {
-            return 'Use at least 8 characters';
+            return tr('Use at least 8 characters');
           }
           return null;
         },
@@ -455,7 +651,7 @@ class _EditProfileState extends State<EditProfile> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Edit profile')),
+      appBar: AppBar(title: Text(tr('Edit profile'))),
       body: Aurora(
         child: SafeArea(
           child: Center(
@@ -466,6 +662,30 @@ class _EditProfileState extends State<EditProfile> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
+                    Center(
+                      child: Initials(
+                        widget.account['display_name'] ?? '',
+                        32,
+                        avatar: data.containsKey('avatar')
+                            ? data['avatar']
+                            : widget.account['avatar'],
+                      ),
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: busy ? null : choosePhoto,
+                          child: Text(tr('Choose photo')),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => data['avatar'] = null),
+                          child: Text(tr('Remove photo')),
+                        ),
+                      ],
+                    ),
                     field('display_name', 'Full name', 100),
                     field('email', 'Email', 254),
                     field('phone', 'Phone (optional)', 24, optional: true),
@@ -484,18 +704,18 @@ class _EditProfileState extends State<EditProfile> {
                     field('password', 'Current password', 72),
                     if (error != null)
                       Text(
-                        error!,
+                        tr(error!),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
                       ),
                     FilledButton(
                       onPressed: busy ? null : save,
-                      child: Text(busy ? 'Saving…' : 'Save changes'),
+                      child: Text(busy ? tr('Saving…') : tr('Save changes')),
                     ),
                     TextButton(
                       onPressed: busy ? null : () => Navigator.pop(context),
-                      child: const Text('Cancel'),
+                      child: Text(tr('Cancel')),
                     ),
                   ],
                 ),

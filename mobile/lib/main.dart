@@ -1,3 +1,4 @@
+import 'device_lock.dart';
 import 'preferences.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,9 @@ class DuitSenseApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: display,
       builder: (context, _) => MaterialApp(
+        supportedLocales: const [Locale('en'), Locale('ms')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        locale: Locale(display.values['language'] ?? 'en'),
         themeMode: display.mode,
         builder: (context, child) {
           final media = MediaQuery.of(context);
@@ -29,7 +33,7 @@ class DuitSenseApp extends StatelessWidget {
                   ? media.textScaler.clamp(minScaleFactor: 1.15)
                   : media.textScaler,
             ),
-            child: child!,
+            child: DeviceLock(child: child!),
           );
         },
         title: 'DuitSense',

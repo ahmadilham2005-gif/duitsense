@@ -1,3 +1,4 @@
+import '../language.dart';
 import '../preferences.dart';
 import 'settings.dart';
 import '../brand.dart';
@@ -143,32 +144,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final wide = MediaQuery.sizeOf(context).width >= 950;
       return Scaffold(
         appBar: AppBar(
-          leading: const Center(child: Brand(size: 36)),
+          leading: Center(child: Brand(size: 36)),
           titleSpacing: 0,
-          title: Text(demo ? 'Demo · $title' : title),
+          title: Text(tr(demo ? 'Demo · $title' : title)),
           actions: [
             if (!demo)
               IconButton(
-                tooltip: 'Refresh',
+                tooltip: tr('Refresh'),
                 onPressed: widget.onRefresh,
                 icon: const Icon(Icons.refresh),
               ),
             if (!demo)
               PopupMenuButton<String>(
-                tooltip: 'Pay cycle options',
+                tooltip: tr('Pay cycle options'),
                 onSelected: (action) =>
                     action == 'edit' ? widget.onEdit!() : widget.onNew!(),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit pay cycle')),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Text(tr('Edit pay cycle')),
+                  ),
                   PopupMenuItem(
                     value: 'new',
-                    child: Text('Start new pay cycle'),
+                    child: Text(tr('Start new pay cycle')),
                   ),
                 ],
               ),
             IconButton(
-              tooltip: 'Profile & settings',
-              icon: Initials(widget.name, 16),
+              tooltip: tr('Profile & settings'),
+              icon: Initials(widget.name, 16, avatar: widget.account['avatar']),
               onPressed: () async {
                 final action = await Navigator.push<String>(
                   context,
@@ -200,7 +204,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     extended: expanded,
                     scrollable: true,
                     leading: IconButton(
-                      tooltip: 'Toggle sidebar',
+                      tooltip: tr('Toggle sidebar'),
                       onPressed: () => setState(() => expanded = !expanded),
                       icon: const Icon(Icons.menu),
                     ),
@@ -211,7 +215,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         NavigationRailDestination(
                           icon: Icon(t.$2),
                           selectedIcon: Icon(t.$3),
-                          label: Text(t.$1),
+                          label: Text(tr(t.$1)),
                         ),
                     ],
                   ),
@@ -225,20 +229,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                         children: [
                           if (demo)
-                            const Text(
-                              'Read-only sample data',
+                            Text(
+                              tr('Read-only sample data'),
                               textAlign: TextAlign.center,
                             ),
                           if (tab == 0) ...[
                             Text(
-                              'Hi, ${widget.name}',
+                              tr('Hi, ${widget.name}'),
                               style: text.headlineSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -.7,
                               ),
                             ),
                             Text(
-                              '${formatDate(todayMY())}  ·  $greeting',
+                              tr(
+                                '${formatDate(todayMY())}  ·  ${tr(greeting)}',
+                              ),
                               style: text.bodyMedium,
                             ),
                             const SizedBox(height: 16),
@@ -266,7 +272,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               onPressed: () =>
                                                   entry(null, false),
                                               icon: const Icon(Icons.add),
-                                              label: const Text('Expense'),
+                                              label: Text(tr('Expense')),
                                             ),
                                           ),
                                           const SizedBox(width: 12),
@@ -275,7 +281,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                               onPressed: () =>
                                                   entry(null, true),
                                               icon: const Icon(Icons.add),
-                                              label: const Text('Bill'),
+                                              label: Text(tr('Bill')),
                                             ),
                                           ),
                                         ],
@@ -318,7 +324,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 vertical: 6,
                               ),
                               leading: const Icon(Icons.insights),
-                              title: Text('Spending profile · ${data.label}'),
+                              title: Text(
+                                tr('Spending profile · ${data.label}'),
+                              ),
                               trailing: const Icon(Icons.arrow_forward),
                               onTap: () => setState(() => tab = 3),
                             ),
@@ -330,7 +338,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 onPressed: () => entry(),
                                 icon: const Icon(Icons.add),
                                 label: Text(
-                                  tab == 1 ? 'Add expense' : 'Add bill',
+                                  tab == 1 ? tr('Add expense') : tr('Add bill'),
                                 ),
                               ),
                             ),
@@ -339,11 +347,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               leading: const Icon(
                                 Icons.visibility_off_outlined,
                               ),
-                              title: const Text("Amounts hidden"),
+                              title: Text(tr("Amounts hidden")),
                               trailing: TextButton(
                                 onPressed: () =>
                                     display.change(context, "hidden", false),
-                                child: const Text("Show"),
+                                child: Text(tr("Show")),
                               ),
                             )
                           else ...[
@@ -353,7 +361,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 defaultTargetPlatform == TargetPlatform.iOS)
                               TextButton.icon(
                                 icon: const Icon(Icons.mail_outline),
-                                label: const Text('Review email receipts'),
+                                label: Text(tr('Review email receipts')),
                                 onPressed: () async {
                                   final saved = await Navigator.push<bool>(
                                     context,
@@ -371,19 +379,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             if (tab == 1 || tab == 3) ...[
                               if (tab == 3) ...[
-                                const Align(
+                                Align(
                                   alignment: Alignment.centerLeft,
                                   child: Icon(
                                     Icons.auto_graph_rounded,
                                     size: 38,
                                   ),
                                 ),
-                                Text(data.label, style: text.headlineSmall),
+                                Text(tr(data.label), style: text.headlineSmall),
                                 const SizedBox(height: 6),
-                                if (display.recommendations) Text(data.insight),
+                                if (display.recommendations)
+                                  Text(tr(data.insight)),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Experimental K-Means profile based on synthetic examples.',
+                                  tr(
+                                    'Experimental K-Means profile based on synthetic examples.',
+                                  ),
                                   style: text.bodySmall,
                                 ),
                                 const SizedBox(height: 18),
@@ -391,19 +402,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               _Week(data),
                               const SizedBox(height: 20),
                               Text(
-                                'This cycle by category',
+                                tr('This cycle by category'),
                                 style: text.titleLarge,
                               ),
                               const SizedBox(height: 12),
                               if (data.categories.isEmpty)
-                                const Text(
-                                  'No expenses recorded for this cycle.',
-                                )
+                                Text(tr('No expenses recorded for this cycle.'))
                               else
                                 _Categories(data),
                             ],
                             if (tab == 2) ...[
-                              const Align(
+                              Align(
                                 alignment: Alignment.centerLeft,
                                 child: Icon(
                                   Icons.event_available_rounded,
@@ -411,7 +420,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                               Text(
-                                'Unpaid before payday',
+                                tr('Unpaid before payday'),
                                 style: text.titleLarge,
                               ),
                               const SizedBox(height: 10),
@@ -419,8 +428,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 '${dashboardAmount(data.inputs['upcoming_bills_cents'])} reserved through ${formatDate(data.payday.subtract(const Duration(days: 1)))}.',
                               ),
                               if (data.bills.isEmpty)
-                                const ListTile(
-                                  title: Text('No bills due before payday.'),
+                                ListTile(
+                                  title: Text(
+                                    tr('No bills due before payday.'),
+                                  ),
                                 ),
                               for (final b in data.bills)
                                 ListTile(
@@ -438,7 +449,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   leading:
                                       widget.api != null && b['bill_id'] != null
                                       ? IconButton(
-                                          tooltip: 'Mark paid',
+                                          tooltip: tr('Mark paid'),
                                           icon: const Icon(
                                             Icons.check_circle_outline,
                                           ),
@@ -455,20 +466,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   uid: widget.userId!,
                                   refresh: _check,
                                 ),
-                              Text('Cycle reminders', style: text.titleLarge),
+                              Text(
+                                tr('Cycle reminders'),
+                                style: text.titleLarge,
+                              ),
                               const SizedBox(height: 12),
                               if (data.spendable == 0)
-                                const ListTile(
+                                ListTile(
                                   leading: Icon(Icons.warning_amber),
                                   title: Text(
-                                    'No spendable balance remains after your reserves.',
+                                    tr(
+                                      'No spendable balance remains after your reserves.',
+                                    ),
                                   ),
                                 ),
                               if (data.forecast?['will_last'] == false)
-                                const ListTile(
+                                ListTile(
                                   leading: Icon(Icons.trending_down),
                                   title: Text(
-                                    'Your projected balance falls below protected savings.',
+                                    tr(
+                                      'Your projected balance falls below protected savings.',
+                                    ),
                                   ),
                                 ),
                               for (final b in data.bills.take(3))
@@ -483,7 +501,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ListTile(
                                 leading: const Icon(Icons.calendar_today),
-                                title: Text('Next payday in ${data.days} days'),
+                                title: Text(
+                                  tr('Next payday in ${data.days} days'),
+                                ),
                                 subtitle: Text(formatDate(data.payday)),
                               ),
                             ],
@@ -512,7 +532,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     NavigationDestination(
                       icon: Icon(item.$2),
                       selectedIcon: Icon(item.$3),
-                      label: item.$1,
+                      label: tr(item.$1),
                     ),
                 ],
               ),
@@ -522,7 +542,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 }
 
 class _Amount extends StatelessWidget {
-  const _Amount(this.name, this.amount);
+  const _Amount(this.name, this.amount, {this.literal = false});
+  final bool literal;
   final String name, amount;
   @override
   Widget build(BuildContext context) => Padding(
@@ -531,13 +552,13 @@ class _Amount extends StatelessWidget {
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name),
+              Text(literal ? name : tr(name)),
               Text(amount, style: const TextStyle(fontWeight: FontWeight.w600)),
             ],
           )
         : Row(
             children: [
-              Expanded(child: Text(name)),
+              Expanded(child: Text(literal ? name : tr(name))),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
@@ -575,14 +596,14 @@ class _Plan extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Daily limit from now',
+                        tr('Daily limit from now'),
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
                     IconButton.filled(
-                      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+                      tooltip: hidden ? tr('Show amounts') : tr('Hide amounts'),
                       style: IconButton.styleFrom(
                         backgroundColor: const Color(0xff293362),
                         foregroundColor: Colors.white,
@@ -597,7 +618,7 @@ class _Plan extends StatelessWidget {
                   ],
                 ),
                 if (hidden)
-                  const Text('••••••', style: TextStyle(fontSize: 40))
+                  Text(tr('••••••'), style: TextStyle(fontSize: 40))
                 else ...[
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -612,7 +633,9 @@ class _Plan extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${data.days} days to payday · ${formatDate(data.payday)}',
+                    tr(
+                      '${data.days} days to payday · ${formatDate(data.payday)}',
+                    ),
                   ),
                   const SizedBox(height: 20),
                   TweenAnimationBuilder<double>(
@@ -636,8 +659,8 @@ class _Plan extends StatelessWidget {
                       dashboardAmount(data.remaining!.abs()),
                     ),
                   if (data.shortfall)
-                    const Text(
-                      'Balance falls short of bills and protected savings.',
+                    Text(
+                      tr('Balance falls short of bills and protected savings.'),
                     ),
                   const Divider(color: Colors.white38),
                   _Amount('Current balance', dashboardAmount(data.balance)),
@@ -671,17 +694,19 @@ class _Forecast extends StatelessWidget {
     final f = data.projection(
       int.tryParse(display.values['period'] ?? ''),
       display.scenario,
+      recurring: display.values["recurring"] != false,
+      expected: display.values["expected"],
     );
     if (f == null) {
       final history = data.inputs['daily_spending_cents'] as List;
       return GlassPanel(
         child: ListTile(
           leading: const Icon(Icons.timeline),
-          title: const Text('Payday forecast'),
+          title: Text(tr('Payday forecast')),
           subtitle: Text(
             history.any((x) => x > 0)
-                ? 'Forecasting is unavailable on this server.'
-                : 'Waiting for spending history from completed days.',
+                ? tr('Forecasting is unavailable on this server.')
+                : tr('Waiting for spending history from completed days.'),
           ),
         ),
       );
@@ -701,11 +726,13 @@ class _Forecast extends StatelessWidget {
           f['period'] != data.days
               ? "${f['period']}-day forecast · ${f['will_last'] ? 'On track' : 'Possible shortfall'}"
               : f['will_last']
-              ? 'On track to payday'
-              : 'Possible shortfall by payday',
+              ? tr('On track to payday')
+              : tr('Possible shortfall by payday'),
         ),
         subtitle: Text(
-          '${display.scenario == 'normal' ? '' : '${display.scenario} · '}Projected balance ${dashboardAmount(f['projected_balance_cents'])}\nHistory confidence ${(f['confidence'] * 100).round()}%',
+          tr(
+            '${display.scenario == 'normal' ? '' : '${display.scenario} · '}Projected balance ${dashboardAmount(f['projected_balance_cents'])}\nHistory confidence ${(f['confidence'] * 100).round()}%',
+          ),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
@@ -716,8 +743,10 @@ class _Forecast extends StatelessWidget {
                 f['scenarios'][scenario]['projected_balance_cents'],
               ),
             ),
-          const Text(
-            'Confidence reflects history length, not the probability of reaching payday.',
+          Text(
+            tr(
+              'Confidence reflects history length, not the probability of reaching payday.',
+            ),
           ),
         ],
       ),
@@ -745,7 +774,10 @@ class _Week extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Last 7 days', style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              tr('Last 7 days'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             Text(
               dashboardAmount(
                 data.trend.fold<int>(
@@ -758,7 +790,7 @@ class _Week extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             if (peak == 0)
-              const Text('No spending recorded this week.')
+              Text(tr('No spending recorded this week.'))
             else if (large)
               for (var i = 0; i < values.length; i++) ...[
                 _Amount(
@@ -795,7 +827,7 @@ class _Week extends StatelessWidget {
                               data.trend[value.toInt()]['date'],
                             );
                             return Text(
-                              days[d.weekday - 1],
+                              tr(days[d.weekday - 1]),
                               style: Theme.of(context).textTheme.bodySmall,
                             );
                           },
@@ -936,6 +968,7 @@ class _CategoriesState extends State<_Categories> {
                         child: _Amount(
                           rows[i]['category'],
                           dashboardAmount(rows[i]['amount_cents']),
+                          literal: true,
                         ),
                       ),
                       if (total > 0)

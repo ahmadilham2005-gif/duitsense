@@ -1,3 +1,5 @@
+import 'language.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -175,7 +177,7 @@ class _OrbitState extends State<Orbit> with SingleTickerProviderStateMixin {
             Theme.of(context).colorScheme.primary,
           ),
           child: widget.launch
-              ? const Center(child: ExcludeSemantics(child: Brand(size: 90)))
+              ? Center(child: ExcludeSemantics(child: Brand(size: 90)))
               : null,
         ),
       ),
@@ -264,8 +266,8 @@ class LoadingScreen extends StatelessWidget {
               children: [
                 Orbit(size: 240, launch: true, label: label),
                 const SizedBox(height: 16),
-                const Text(
-                  'DuitSense',
+                Text(
+                  tr('DuitSense'),
                   style: TextStyle(
                     fontSize: 36,
                     fontWeight: FontWeight.w800,
@@ -276,7 +278,7 @@ class LoadingScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 ExcludeSemantics(
                   child: Text(
-                    label,
+                    tr(label),
                     style: const TextStyle(
                       color: Color(0xffb9cedf),
                       fontSize: 15,

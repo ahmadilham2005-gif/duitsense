@@ -155,6 +155,7 @@ void main() {
           return http.Response('{"access_token":"test"}', 200);
         }
         expect(req.headers['Authorization'], 'Bearer test');
+        if (path.endsWith('/settings/logout')) return http.Response('{}', 200);
         if (path.endsWith('/auth/me')) {
           return http.Response('{"display_name":"Sam"}', 200);
         }

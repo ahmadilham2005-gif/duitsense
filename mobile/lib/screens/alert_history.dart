@@ -1,3 +1,5 @@
+import '../language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../glass.dart';
@@ -37,13 +39,13 @@ class AlertHistory extends StatelessWidget {
       refresh();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Notification settings saved')),
+          SnackBar(content: Text(tr('Notification settings saved'))),
         );
       }
     } on ApiError catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+            .showSnackBar(SnackBar(content: Text(tr(e.message))));
       }
     }
   }
@@ -57,7 +59,7 @@ class AlertHistory extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Alert history',
+                tr('Alert history'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
@@ -72,14 +74,14 @@ class AlertHistory extends StatelessWidget {
             if (snapshot.hasError) {
               return TextButton(
                 onPressed: refresh,
-                child: const Text('Could not load alerts. Retry'),
+                child: Text(tr('Could not load alerts. Retry')),
               );
             }
             if (snapshot.connectionState == ConnectionState.waiting ||
                 !snapshot.hasData) {
-              return const Center(child: Orbit(label: 'Loading alerts'));
+              return Center(child: Orbit(label: 'Loading alerts'));
             }
-            if (snapshot.data!.isEmpty) return const Text('No alerts yet.');
+            if (snapshot.data!.isEmpty) return Text(tr('No alerts yet.'));
             return Column(
               children: [
                 for (final alert in snapshot.data!)
@@ -122,6 +124,9 @@ class _PreferencesState extends State<_Preferences> {
     'bills': 'Bills',
     'forecast': 'Payday forecast',
     'anomaly': 'Unusual spending',
+    'weekly': 'Weekly spending summary',
+    'monthly': 'Monthly spending summary',
+    'savings': 'Savings reminder before payday',
   };
 
   Future<void> _pick(String key) async {
@@ -143,26 +148,34 @@ class _PreferencesState extends State<_Preferences> {
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
+    settings.putIfAbsent('summary_time', () => '09:00');
     final enabled = settings['enabled'] != false;
     final quiet = settings['quiet_start'] != null;
     return AlertDialog(
-      title: const Text('Notification settings'),
+      title: Text(tr('Notification settings')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             SwitchListTile(
-              title: const Text('Enable alerts'),
+              title: Text(tr('Enable alerts')),
               value: enabled,
               onChanged: (v) => setState(() => settings['enabled'] = v),
             ),
             for (final entry in titles.entries)
               SwitchListTile(
-                title: Text(entry.value),
+                title: Text(tr(entry.value)),
                 value: settings[entry.key] == true,
                 onChanged: !enabled
                     ? null
                     : (value) => setState(() => settings[entry.key] = value),
+              ),
+            if (enabled)
+              TextButton(
+                onPressed: () => _pick('summary_time'),
+                child: Text(
+                  tr("Summary time (MYT) · ${settings['summary_time']}"),
+                ),
               ),
             for (final option in [
               (
@@ -187,7 +200,7 @@ class _PreferencesState extends State<_Preferences> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: DropdownButtonFormField<int>(
-                  decoration: InputDecoration(labelText: option.$2),
+                  decoration: InputDecoration(labelText: tr(option.$2)),
                   isExpanded: true,
                   initialValue: settings[option.$1] ?? option.$3,
                   items: [
@@ -215,8 +228,8 @@ class _PreferencesState extends State<_Preferences> {
                 ),
               ),
             SwitchListTile(
-              title: const Text('Quiet hours (MYT)'),
-              subtitle: const Text('Urgent alerts still arrive.'),
+              title: Text(tr('Quiet hours (MYT)')),
+              subtitle: Text(tr('Urgent alerts still arrive.')),
               value: quiet,
               onChanged: !enabled
                   ? null
@@ -230,7 +243,9 @@ class _PreferencesState extends State<_Preferences> {
                 TextButton(
                   onPressed: () => _pick(key),
                   child: Text(
-                    "${key == 'quiet_start' ? 'From' : 'Until'} ${(settings[key] as String).substring(0, 5)}",
+                    tr(
+                      "${key == 'quiet_start' ? 'From' : 'Until'} ${(settings[key] as String).substring(0, 5)}",
+                    ),
                   ),
                 ),
           ],
@@ -239,11 +254,11 @@ class _PreferencesState extends State<_Preferences> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(tr('Cancel')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, settings),
-          child: const Text('Save'),
+          child: Text(tr('Save')),
         ),
       ],
     );
@@ -261,7 +276,7 @@ class _SettingsButtonState extends State<_SettingsButton> {
   bool busy = false;
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: 'Notification settings',
+    tooltip: tr('Notification settings'),
     icon: busy
         ? const Orbit(label: 'Notification settings')
         : const Icon(Icons.tune),

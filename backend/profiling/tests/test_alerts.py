@@ -349,3 +349,115 @@ def test_csv_scope(database):
         csv = api.get("/api/v1/auth/expenses").json()["csv"]
         assert "first" not in csv
         assert "'=second" in csv
+
+
+def test_data_lifecycle(database, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("DUITSENSE_DATA_KEY", Fernet.generate_key().decode())
+    with TestClient(app) as api:
+        path = "/api/v1/settings/"
+        password = {"password": "test-password"}
+        login = dict(**password, email="case@example.org", display_name="Case")
+        token = api.post("/api/v1/auth/register", json=login).json()["access_token"]
+        api.headers["Authorization"] = "Bearer " + token
+        cycle = api.post(
+            "/api/v1/profile/cycle",
+            json=dict(
+                income_amount=500,
+                opening_balance=500,
+                start_date=str(TODAY),
+                next_payday=str(TODAY + timedelta(days=10)),
+            ),
+        ).json()
+        assert api.post(
+            path + "categories", json={"name": "Books", "icon": 2}
+        ).is_success
+        data = dict(
+            file=f"Date,MYR,Category\n{TODAY},20,Books\n{TODAY},20,Books",
+            cycle_id=cycle["cycle_id"],
+        )
+        assert api.post(path + "import", json=data).json()["count"] == 1
+        assert (
+            api.post(path + "import", json=dict(data, confirm=True)).json()["count"]
+            == 1
+        )
+        assert api.post(path + "import", json=data).json()["count"] == 0
+        backup = api.post(path + "backup", json=password).json()
+        assert api.post(path + "erase", json=dict(password, confirm="reset")).is_success
+        assert api.post(path + "restore", json=backup).json()["expenses"] == 1
+        assert api.post(
+            path + "restore", json=dict(backup, approval=password)
+        ).is_success
+        assert "Books" in api.get("/api/v1/auth/expenses").json()["csv"]
+        assert (
+            api.post(
+                path + "erase", json={"password": "wrong", "confirm": "account"}
+            ).status_code
+            == 403
+        )
+        assert api.post(
+            path + "erase", json=dict(password, confirm="account")
+        ).is_success
+        assert api.get("/api/v1/auth/me").status_code == 401
+
+
+def test_second_factor_and_sessions(database, monkeypatch):
+    from cryptography.fernet import Fernet
+    import pyotp
+
+    monkeypatch.setenv("DUITSENSE_DATA_KEY", Fernet.generate_key().decode())
+    with TestClient(app) as api:
+        path = "/api/v1/settings/"
+        password = {"password": "test-password"}
+        login = dict(**password, email="case@example.org", display_name="Case")
+        token = api.post("/api/v1/auth/register", json=login).json()["access_token"]
+        api.headers["Authorization"] = "Bearer " + token
+        other = api.post("/api/v1/auth/login", json=login).json()["access_token"]
+        assert len(api.get(path + "sessions").json()["items"]) == 2
+        key = api.post(path + "factor/start", json=password).json()["key"]
+        code = pyotp.TOTP(key).now()
+        assert api.post(
+            path + "factor/enable", json=dict(password, code=code)
+        ).is_success
+        assert (
+            api.get(
+                path + "sessions", headers={"Authorization": "Bearer " + other}
+            ).status_code
+            == 401
+        )
+        assert api.post("/api/v1/auth/login", json=login).status_code == 428
+        assert (
+            api.post("/api/v1/auth/login", json=dict(login, code=code)).status_code
+            == 403
+        )
+        assert api.post(path + "logout").is_success
+        assert api.get(path + "sessions").status_code == 401
+
+
+def test_avatar_and_archive(database):
+    from PIL import Image
+    from io import BytesIO
+    import base64
+
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        profile = dict(
+            email="qa@example.org", password="test-password", display_name="QA"
+        )
+        token = api.post("auth/register", json=profile).json()["access_token"]
+        api.headers["Authorization"] = "Bearer " + token
+        file = BytesIO()
+        Image.new("RGB", (45, 30), "teal").save(file, "PNG")
+        assert api.put(
+            "auth/me",
+            json=dict(profile, avatar=base64.b64encode(file.getvalue()).decode()),
+        ).is_success
+        image = api.get("auth/me").json()["avatar"]
+        assert Image.open(BytesIO(base64.b64decode(image))).size == (256, 256)
+        assert api.put("auth/me", json=dict(profile, avatar=None)).is_success
+        assert api.get("auth/me").json()["avatar"] is None
+        assert api.post("settings/categories", json={"name": "Travel"}).is_success
+        cat = api.get("settings/categories").json()["items"][0]
+        assert api.post("settings/categories", json=dict(cat, archived=True)).is_success
+        assert api.get("settings/categories").json()["items"][0]["archived"]
+        assert api.post("settings/feedback", json={"message": "test only"}).is_success

@@ -1,5 +1,6 @@
 import os, sys, subprocess as sp, tempfile, secrets, shutil, socket, time
 from pathlib import Path
+from cryptography.fernet import Fernet
 
 here = Path(__file__).resolve().parent
 root = Path.cwd()
@@ -77,6 +78,7 @@ os.environ.update(
     PGPASSWORD=password,
     DATABASE_URL=url,
     PROFILE_TEST_DATABASE_URL=url,
+    DUITSENSE_DATA_KEY=Fernet.generate_key().decode(),
     JWT_SECRET=secrets.token_hex(32),
     PYTHON_DOTENV_DISABLED="1",
     FIREBASE_KEY_PATH=str(firebase_path),

@@ -7,3 +7,7 @@ PyJWT
 email-validator
 firebase-admin>=7.8.0
 tzdata
+
+pyotp>=2.9
+cryptography>=46
+pillow>=12

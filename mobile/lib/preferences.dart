@@ -19,11 +19,15 @@ class DisplayPreferences extends ChangeNotifier {
   String get scenario => values['scenario'] ?? 'normal';
 
   Future<void> load(int? uid) async {
+    final fromLogin = key == null;
     key = uid == null ? null : 'settings.v1.$uid';
+    final initialLanguage =
+        fromLogin && key != null && values['language'] == 'ms' ? 'ms' : 'en';
     values = {};
     if (key != null) {
       final prefs = await SharedPreferences.getInstance();
       values = jsonDecode(prefs.getString(key!) ?? '{}');
+      values.putIfAbsent('language', () => initialLanguage);
     }
     notifyListeners();
   }

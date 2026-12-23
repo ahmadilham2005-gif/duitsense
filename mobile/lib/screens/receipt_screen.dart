@@ -1,3 +1,5 @@
+import '../language.dart';
+
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -201,18 +203,20 @@ class _ReceiptState extends State<ReceiptScreen> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Confirm test inbox'),
+          title: Text(tr('Confirm test inbox')),
           content: Text(
-            'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+            tr(
+              'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Check receipts'),
+              child: Text(tr('Check receipts')),
             ),
           ],
         ),
@@ -288,10 +292,10 @@ class _ReceiptState extends State<ReceiptScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Review receipts'),
+      title: Text(tr('Review receipts')),
       actions: [
         if (busy)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(right: 16),
             child: Center(child: Orbit(label: 'Processing receipts')),
           ),
@@ -305,13 +309,13 @@ class _ReceiptState extends State<ReceiptScreen> {
             GlassPanel(
               child: ListTile(
                 leading: const Icon(Icons.mark_email_read_outlined),
-                title: Text(notice),
+                title: Text(tr(notice)),
               ),
             ),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: busy ? null : connect,
-              child: const Text('Connect test Gmail'),
+              child: Text(tr('Connect test Gmail')),
             ),
             for (final row in rows)
               GlassPanel(
@@ -325,16 +329,18 @@ class _ReceiptState extends State<ReceiptScreen> {
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
-                        "${row['currency']} ${row['amount']} · ${row['date'] ?? 'Unknown date'}",
+                        tr(
+                          "${row['currency']} ${row['amount']} · ${row['date'] ?? 'Unknown date'}",
+                        ),
                       ),
-                      Text("${row['category']} · ${row['direction']}"),
+                      Text(tr("${row['category']} · ${row['direction']}")),
                       if (row['eligible'])
                         OutlinedButton(
                           onPressed: busy ? null : () => save(row),
-                          child: const Text('Confirm and save expense'),
+                          child: Text(tr('Confirm and save expense')),
                         )
                       else
-                        const Text('Review only · no debit'),
+                        Text(tr('Review only · no debit')),
                     ],
                   ),
                 ),
