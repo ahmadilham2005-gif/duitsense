@@ -40,13 +40,36 @@ void main() {
     }
     Future<void> home(int cash,int daily,int left) async {
       final screen=find.byType(DashboardScreen);
-      await waitFor(screen,'Dashboard');
+      // A fast refresh may preserve the current tab, and a slow one may
+      // still have the previous profile while the dialog is dismissing.
+      for (var attempt = 0; attempt < 150; attempt++) {
+        await t.pump(const Duration(milliseconds: 150));
+        if (screen.evaluate().length != 1) continue;
+        final current = t.widget<DashboardScreen>(screen).data;
+        if (current.balance == cash && current.daily == daily &&
+            current.remaining == left) break;
+      }
+      await waitFor(screen, 'Dashboard after update');
       final d=t.widget<DashboardScreen>(screen).data;
       expect(d.balance,cash);
       expect(d.daily,daily);
       expect(d.remaining,left);
       expect(d.trend.length,7);
-      expect(find.text(rm(daily)),findsWidgets);
+      final bar = find.byType(NavigationBar);
+      await waitFor(bar, 'bottom navigation');
+      final selected = t.widget<NavigationBar>(bar).selectedIndex;
+      debugPrint('QA model cash=$cash daily=$daily left=$left sen, tab=$selected');
+      if (selected != 0) {
+        await tap(find.byType(NavigationDestination).first, 'Home');
+      }
+      expect(t.widget<NavigationBar>(bar).selectedIndex, 0);
+      await waitFor(find.text('Daily limit from now'), 'Home daily limit heading');
+      final amount = find.descendant(
+        of: find.byType(FittedBox),
+        matching: find.text(rm(daily)),
+      );
+      await waitFor(amount, 'Home daily limit ${rm(daily)}');
+      expect(amount, findsWidgets);
       debugPrint('QA PASS Home cash=$cash daily=$daily left=$left sen');
     }
     Future<void> tab(int i) => tap(find.byType(NavigationDestination).at(i),'tab $i');
