@@ -105,7 +105,8 @@ def test_budget_and_alerts(database, monkeypatch):
             with database() as db:
                 assert db.execute(
                     "SELECT calc_date, safe_daily_limit * 100 FROM v_safe_daily_limit "
-                    "WHERE user_id=%s AND cycle_id=%s", (uid, cycle)
+                    "WHERE user_id=%s AND cycle_id=%s",
+                    (uid, cycle),
                 ).fetchone() == (TODAY, expected)
             evaluated.clear()
             result = client.post(alerts + "/check").json()
@@ -123,9 +124,7 @@ def test_budget_and_alerts(database, monkeypatch):
                 == 22
             )
             db.execute("UPDATE bill_payment SET due_date=%s", (TODAY,))
-        assert (
-            verify_limit(2200)["notifications"][0]["type"] == "bill"
-        )
+        assert verify_limit(2200)["notifications"][0]["type"] == "bill"
         assert client.post(f"{bills}/{bid}/pay", json=due).status_code == 200
         assert verify_limit(2200)["created_count"] == 0
         client.post(
@@ -246,7 +245,10 @@ def test_device_transfer_and_unlink(database):
         for client, uid, expected in [(first, old, [(new,)]), (second, new, [])]:
             assert client.request("DELETE", path.format(uid), json=payload).is_success
             with database() as db:
-                assert db.execute("SELECT user_id FROM notification_devices").fetchall() == expected
+                assert (
+                    db.execute("SELECT user_id FROM notification_devices").fetchall()
+                    == expected
+                )
 
 
 # Keep the real sender before the database fixture stubs automatic delivery.
@@ -276,3 +278,74 @@ def test_push_envelope_and_sign_out(database, monkeypatch, tmp_path):
         assert client.request("DELETE", path, json=device).is_success
         _send_under_test(uid, [{"message": "after sign out"}])
         assert len(sent) == 1
+
+
+def test_settings(database):
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        profile = dict(
+            email="user@example.org", password="test-password", display_name="User"
+        )
+        token = api.post("auth/register", json=profile).json()["access_token"]
+        api.headers["Authorization"] = "Bearer " + token
+        uid = api.get("auth/me").json()["user_id"]
+        update = dict(
+            profile,
+            phone="+60123456789",
+            occupation="Student",
+            display_name="Sam",
+            new_password="new-password",
+        )
+        assert (
+            api.put("auth/me", json=dict(update, password="wrong")).status_code == 403
+        )
+        assert (
+            api.put("auth/me", json=dict(update, display_name="  ")).status_code == 422
+        )
+        assert api.put("auth/me", json=update).status_code == 200
+        assert api.post("auth/login", json=profile).status_code == 401
+        assert (
+            api.post(
+                "auth/login", json=dict(profile, password="new-password")
+            ).status_code
+            == 200
+        )
+        assert api.get("auth/me").json()["occupation"] == "Student"
+        path = f"notifications/{uid}/prefs"
+        assert api.put(path, json={"enabled": False, "bills": True}).status_code == 200
+        prefs = api.get(path).json()
+        assert prefs["bills"] and not prefs["enabled"]
+        assert not list(service.candidates(None, uid, {}, prefs))
+        assert api.get("auth/expenses").json()["csv"].splitlines() == [
+            "Date,MYR,Category,Merchant,Source"
+        ]
+
+
+def test_warning_thresholds():
+    plan = dict(
+        as_of=TODAY,
+        safe_daily_limit_cents=1000,
+        non_bill_today_cents=600,
+        shortfall=False,
+        spendable_cents=4900,
+    )
+    prefs = dict(bills=False, forecast=False, anomaly=False)
+    assert not list(service.candidates(None, 1, plan, prefs))
+    prefs.update(warning_percent=50, low_balance_rm=50)
+    assert [row[0] for row in service.candidates(None, 1, plan, prefs)] == [
+        "limit",
+        "balance",
+    ]
+
+
+def test_csv_scope(database):
+    with TestClient(app) as api:
+        for name in ["first", "second"]:
+            uid, cycle = account(api, name)
+            with database() as conn:
+                conn.execute(
+                    "INSERT INTO expense(user_id,cycle_id,expense_date,amount,merchant) VALUES(%s,%s,%s,12.5,%s)",
+                    (uid, cycle, TODAY, "=" + name),
+                )
+        csv = api.get("/api/v1/auth/expenses").json()["csv"]
+        assert "first" not in csv
+        assert "'=second" in csv

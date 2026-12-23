@@ -1,3 +1,4 @@
+import '../preferences.dart';
 import '../glass.dart';
 
 import 'dart:async';
@@ -25,6 +26,7 @@ class _SessionScreenState extends State<SessionScreen> {
   late final api = widget.service ?? ApiService();
   _Page page = _Page.loading;
   Profile? profile;
+  Json account = {};
   String name = '';
   String? notice;
   bool demo = false;
@@ -88,6 +90,9 @@ class _SessionScreenState extends State<SessionScreen> {
       final me = await api.me();
       if (!mounted) return;
       userId = me['user_id'] as int?;
+      account = me;
+      await display.load(userId);
+      if (!mounted) return;
       name = me['display_name'] as String? ?? 'there';
       try {
         profile = Profile.fromJson(await api.insights());
@@ -139,6 +144,8 @@ class _SessionScreenState extends State<SessionScreen> {
     name = '';
     try {
       userId = null;
+      account = {};
+      await display.load(null);
       alertOpens = 0;
       if (!demo) {
         try {
@@ -208,6 +215,7 @@ class _SessionScreenState extends State<SessionScreen> {
           _Page.home => DashboardScreen(
             api: demo ? null : api,
             data: profile!,
+            account: account,
             userId: userId,
             alertOpens: alertOpens,
             name: name,

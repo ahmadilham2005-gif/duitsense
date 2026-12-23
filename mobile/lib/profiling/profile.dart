@@ -57,6 +57,40 @@ class Profile {
   int get days => inputs['days_remaining'];
   int get balance => inputs['current_balance_cents'];
   DateTime get payday => DateTime.parse(cycle['next_payday']);
+  // Use the server's daily scenario rates. Include overdue unpaid bills
+  // and exclude bills falling on or after the selected end date.
+  Json? projection(int? period, String scenario) {
+    final base = forecast;
+    if (base == null) return null;
+    final rates = base['scenarios'] as Json;
+    if (period == null ||
+        period >= days ||
+        rates.values.any((v) => v['daily_spend_cents'] == null)) {
+      return {...base, ...(rates[scenario] as Json), 'period': days};
+    }
+    final end = payday.subtract(Duration(days: days - period));
+    final reserved = bills
+        .where((b) => DateTime.parse(b['due_date']).isBefore(end))
+        .fold<int>(0, (sum, b) => sum + (b['amount_cents'] as int));
+    final estimates = <String, Json>{};
+    for (final rate in rates.entries) {
+      final amount =
+          balance -
+          reserved -
+          period * (rate.value['daily_spend_cents'] as int);
+      estimates[rate.key] = {
+        'projected_balance_cents': amount,
+        'will_last': amount >= inputs['protected_savings_cents'],
+      };
+    }
+    return {
+      ...base,
+      ...estimates[scenario]!,
+      'period': period,
+      'scenarios': estimates,
+    };
+  }
+
   String get label => switch (spendingType) {
     'saver' => 'Saver',
     'balanced' => 'Balanced',

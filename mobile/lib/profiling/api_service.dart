@@ -68,6 +68,9 @@ class ApiService {
     _token = token;
   }
 
+  Future<Json> updateProfile(Json data) =>
+      _request('PUT', '/auth/me', body: data);
+  Future<Json> expenses() => _request('GET', '/auth/expenses');
   Future<Json> me() => _request('GET', '/auth/me');
 
   Future<Json> checkAlerts(int id) =>
@@ -155,6 +158,8 @@ class ApiService {
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',
+          403 when path == '/auth/me' => 'Check your current password.',
+          409 when path == '/auth/me' => 'Email already in use.',
           409 when path == '/budget/receipts' =>
             'Already imported or cycle changed. Refresh to check.',
           409 when !signedIn =>

@@ -92,7 +92,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(item.$2), findsOneWidget);
     }
-    await tester.tap(find.byTooltip('Exit demo'));
+    await tester.tap(find.byTooltip('Profile & settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Exit demo'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Exit demo'));
     await tester.pumpAndSettle();
     expect(find.text('Log in'), findsOneWidget);
   });
@@ -202,7 +209,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(edited, isTrue);
     expect(find.text('Hi, Sam'), findsOneWidget);
-    await tester.tap(find.byTooltip('Sign out'));
+    await tester.tap(find.byTooltip('Profile & settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Sign out'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(await service.restore(), isFalse);
   });

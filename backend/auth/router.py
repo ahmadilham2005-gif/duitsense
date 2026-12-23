@@ -99,10 +99,94 @@ def login(body: LoginRequest):
 def me(user_id: int = Depends(get_current_user_id)):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT user_id, email, display_name FROM app_user WHERE user_id = %s",
+            "SELECT user_id, email, display_name, phone, occupation FROM app_user WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="User not found.")
-    return {"user_id": int(row[0]), "email": row[1], "display_name": row[2]}
+    return {
+        "user_id": int(row[0]),
+        "email": row[1],
+        "display_name": row[2],
+        "phone": row[3],
+        "occupation": row[4],
+    }
+
+
+class ProfileUpdate(LoginRequest):
+    display_name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(
+        default="", max_length=24, pattern=r"^$|^\+?[0-9][0-9 ()-]{5,22}$"
+    )
+    occupation: str = Field(default="", max_length=80)
+    new_password: str | None = Field(default=None, min_length=8, max_length=72)
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_name(cls, value):
+        if not value.strip():
+            raise ValueError("Enter a name.")
+        return value.strip()
+
+    @field_validator("new_password")
+    @classmethod
+    def check_bytes(cls, value):
+        return LoginRequest.bcrypt_limit(value) if value else None
+
+
+@router.put("/me")
+def update_profile(body: ProfileUpdate, user_id: int = Depends(get_current_user_id)):
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT password_hash FROM app_user WHERE user_id = %s FOR UPDATE",
+            (user_id,),
+        )
+        row = cur.fetchone()
+        if not row or not verify_password(body.password, row[0]):
+            raise HTTPException(403, "Check your current password.")
+        try:
+            cur.execute(
+                """UPDATE app_user SET display_name=%s, email=%s, phone=%s,
+                   occupation=%s, password_hash=%s WHERE user_id=%s""",
+                (
+                    body.display_name,
+                    body.email.lower(),
+                    body.phone.strip() or None,
+                    body.occupation.strip() or None,
+                    hash_password(body.new_password) if body.new_password else row[0],
+                    user_id,
+                ),
+            )
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "Email already in use.")
+    return {"user_id": user_id, "display_name": body.display_name}
+
+
+@router.get("/expenses")
+def export_expenses(user_id: int = Depends(get_current_user_id)):
+    import csv
+    from io import StringIO
+
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Date", "MYR", "Category", "Merchant", "Source"])
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT e.expense_date, e.amount, c.name, e.merchant, e.source
+               FROM expense e LEFT JOIN category c ON c.category_id=e.category_id
+               AND (c.user_id IS NULL OR c.user_id=e.user_id)
+               WHERE e.user_id=%s ORDER BY e.expense_date, e.expense_id""",
+            (user_id,),
+        )
+        for row in cur:
+            writer.writerow(
+                [
+                    "'" + cell
+                    if isinstance(cell, str)
+                    and cell.lstrip().startswith(("=", "+", "-", "@"))
+                    else cell
+                    for cell in row
+                ]
+            )
+    return {"csv": output.getvalue()}

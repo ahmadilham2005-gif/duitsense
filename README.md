@@ -1,5 +1,31 @@
 # DuitSense
 
+## Profile and settings
+
+Tap your initials at the top right of any dashboard tab. Sign out is at the bottom of Settings. Demo changes last until you exit the demo.
+
+| Settings | Edit profile in dark mode |
+| --- | --- |
+| <img src="docs/redesign/settings.png" width="265" alt="Settings with pay cycle and notification controls"> | <img src="docs/redesign/profile.png" width="265" alt="Edit account details and password"> |
+
+### What changes where
+
+- **Account**. Edit your name, email, phone and occupation. Enter your current password to save. Leave the new password blank to keep it. A successful save reloads your account. Existing bearer tokens remain valid until expiry or local sign-out removes the saved token.
+- **Financial settings**. Edit income, opening balance, protected savings, buffer and dates through the existing MYR pay cycle. Choose careful, normal or excessive spending and a 7, 14, 30 or 90 day forecast. The default runs to payday. Shorter estimates use the server’s scenario rates and unpaid bills due before the selected end date. Projections stop at payday. Alerts retain the normal payday forecast.
+- **Notifications**. Pause new server alerts without clearing individual choices. Set a daily limit warning percentage, bill lead time, optional spendable balance threshold and Malaysia-time quiet hours. Existing history and dashboard reminders remain visible. The operating system controls delivery permissions.
+- **On this device**. Each account has separate preferences for theme, larger text, reduced motion, rounded dashboard amounts, spending tips, forecast view and hiding financial summaries. The eye on Home uses the same privacy setting. It does not hide exported data, edit forms or operating system notifications.
+- **Data and help**. Review email receipts on supported iOS builds. Confirm before copying all your expense rows as CSV. Other apps may read the clipboard. Help explains budgeting, forecasting and support.
+
+### Upgrade and verification
+
+**Existing PostgreSQL installations must apply [005_profile.sql](backend/database/postgres/005_profile.sql) before updating the API.** It adds nullable phone and occupation columns. Fresh installations include the migration automatically. Deploy the API before the mobile client. Authenticated `GET` and `PUT /api/v1/auth/me` and `GET /api/v1/auth/expenses` use the signed-in user ID. Alert preferences reuse the existing JSON column.
+
+Run `flutter analyze` and `flutter test` inside `mobile`. Run `python -m pytest profiling/tests` inside `backend` with `PROFILE_TEST_DATABASE_URL` pointing to a disposable PostgreSQL database. This change passed 25 Flutter tests and 32 backend tests. The previews use synthetic data rendered by Flutter widget tests. Physical device delivery and live Gmail access were outside this test run.
+
+### Remaining scope
+
+Initials are the avatar. Photo uploads, PIN or biometric lock, MFA, remote session management, account deletion, destructive resets, backup and restore, file imports, PDF reports, scheduled summaries, full Malay localisation and in-app feedback submission remain open. The app still uses MYR, the existing category entry flow and pay-cycle budgeting. It has no separate payment-method manager, category editor, future-income simulation or recurring-bill exclusion switch. No new legal policies are included.
+
 ## Startup and liquid glass panels
 
 | Launch preview | Sign-in | Home |
@@ -22,7 +48,7 @@ DuitSense shows how much you can spend each day until payday, after accounting f
 
 [Previous sign-in](docs/redesign/before-login.png) · [Updated sign-in](docs/redesign/login.png) · [Wide layout](docs/redesign/wide.png)
 
-- Tap the eye to hide amounts on Home. The setting applies to Home only. Signed-in users can add expenses and bills directly from Home.
+- Tap the eye to hide amounts on Home. This also hides financial summaries on the other tabs. Signed-in users can add expenses and bills directly from Home.
 - Open Expenses or Insights and tap a category or chart segment to view its total. Tap again to return to the cycle total.
 - The app follows the system appearance. At 950 logical pixels and above, a collapsible sidebar replaces the bottom navigation.
 - Forecasts use the existing server response. The demo has no forecast, so the screenshots show the unavailable state. All screenshots use sample data rendered in Flutter widget tests.

@@ -25,6 +25,10 @@ Account = Annotated[int, Depends(owner)]
 
 
 class Preferences(BaseModel):
+    enabled: bool = True
+    warning_percent: int = Field(default=80, ge=1, le=100)
+    bill_days: int = Field(default=3, ge=0, le=30)
+    low_balance_rm: int = Field(default=0, ge=0, le=1000000)
     limit: bool = True
     bills: bool = True
     forecast: bool = True

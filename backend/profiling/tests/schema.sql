@@ -1,7 +1,7 @@
 -- Minimal, isolated fixture for the columns used by the app_user API.
 create table app_user (
     user_id bigint generated always as identity primary key, email text unique not null,
-    display_name text not null, password_hash text not null
+    display_name text not null, password_hash text not null, phone text, occupation text
 );
 create table pay_cycle (
     cycle_id bigint generated always as identity primary key,

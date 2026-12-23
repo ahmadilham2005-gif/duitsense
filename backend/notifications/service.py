@@ -30,6 +30,8 @@ def ringgit(sen: int) -> str:
 
 
 def candidates(cur, uid, plan, prefs):
+    if not prefs.get("enabled", True):
+        return
     today = plan["as_of"]
     limit = plan["safe_daily_limit_cents"]
     spent = plan["non_bill_today_cents"]
@@ -49,7 +51,7 @@ def candidates(cur, uid, plan, prefs):
                     f"{ringgit(limit)} daily limit."
                 ),
             )
-        elif limit > 0 and spent * 5 >= limit * 4:
+        elif limit > 0 and spent * 100 >= limit * prefs.get("warning_percent", 80):
             yield (
                 "limit",
                 "info",
@@ -58,14 +60,22 @@ def candidates(cur, uid, plan, prefs):
                 ),
             )
 
+    threshold = prefs.get("low_balance_rm", 0) * 100
+    if threshold and plan["spendable_cents"] <= threshold:
+        yield (
+            "balance",
+            "info",
+            f"Your spendable balance is at or below {ringgit(threshold)}.",
+        )
+
     if prefs.get("bills", True):
         cur.execute(
             """SELECT b.name, p.amount, p.due_date FROM bill_payment p
                JOIN bill b USING (bill_id)
                WHERE b.user_id=%s AND b.is_active='Y' AND p.status='UNPAID'
-                 AND p.due_date BETWEEN %s AND %s::date + 3
+                 AND p.due_date BETWEEN %s AND %s::date + %s
                ORDER BY p.due_date, b.bill_id LIMIT 1""",
-            (uid, today, today),
+            (uid, today, today, prefs.get("bill_days", 3)),
         )
         bill = cur.fetchone()
         if bill:
