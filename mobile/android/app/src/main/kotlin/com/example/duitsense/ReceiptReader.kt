@@ -53,11 +53,8 @@ internal object ReceiptReader {
     private fun image(bytes: ByteArray): String {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        require(options.outWidth in 1..16384 && options.outHeight in 1..16384)
+        options.inSampleSize = receiptSampleSize(options.outWidth, options.outHeight)
         options.inJustDecodeBounds = false
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 2048) {
-            options.inSampleSize *= 2
-        }
         return recognize(requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)))
     }
 
