@@ -26,7 +26,7 @@ flutter run -d "$PHONE_ID" --dart-define=DUITSENSE_API_URL=http://127.0.0.1:8000
 
 ### Optional Android Gmail import
 
-Follow [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for Google Sign-In 7.2, Android signing certificates, the Web client ID build setting, test users, privacy and troubleshooting. In Expenses choose **Review email receipts**. Confirm a dedicated inbox, review the date, amount and category, then save one expense. The existing migration 004 prevents repeats per user and Gmail message. Android reads text and HTML. PDF extraction remains iOS-only. [Verification status](docs/ANDROID_GMAIL_TEST_REPORT.md).
+Follow [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for Google Sign-In 7.2, Android signing certificates, the Web client ID build setting, test users, privacy and troubleshooting. In Expenses choose **Review email receipts**. Confirm a dedicated inbox, review the date, amount and category, then save one expense. The existing migration 004 prevents repeats per user and Gmail message. Android reads plain text and HTML. Android 15 and newer also read PDFs with embedded text. Image-only receipts are skipped. [Verification status](docs/ANDROID_GMAIL_TEST_REPORT.md).
 
 ### Optional Android push
 
@@ -53,7 +53,7 @@ Run the PostgreSQL tests below with PROFILE_TEST_DATABASE_URL pointing only to a
 - **PASS** Android toolchain in Flutter Doctor, Flutter analysis and 17 Flutter tests. The unrelated desktop, Chrome and network checks in Doctor were not all green.
 - **PASS** Blank PostgreSQL 16.2 installation, FastAPI health and local registration/login checks. Both the profiling and full backend runs passed 28 tests each with no skips. They cover the same cases. Firebase delivery was stubbed.
 - **PASS** With RM590 opening, RM100 protected, 19 days and 5% buffer, the limit endpoint, insights, notification evaluator and SQL view agreed on RM22.00 with RM50 rent due, RM22.00 after payment and RM21.90 after RM2 food. An Android-themed Flutter Home widget rendered the three captured insights responses. This was a host widget test.
-- **PASS** Synthetic receipt redaction, legacy CSV dry run and offline budget sample validation. **NOT IMPLEMENTED** Expense edit/delete routes. Android Gmail review awaits device verification. Shared parser tests cover synthetic bank, wallet and shop messages, HTML, credits and ambiguous totals. Backend tests cover reviewed receipt submission and duplicate rejection. Research samples never enter the ledger.
+- **PASS** Synthetic receipt redaction, legacy CSV dry run and offline budget sample validation. **NOT IMPLEMENTED** Expense edit/delete routes. Android Gmail review passed the [manual checks](docs/ANDROID_GMAIL_TEST_REPORT.md). Shared parser tests cover synthetic bank, wallet and shop messages, HTML, credits and ambiguous totals. Backend tests cover reviewed receipt submission and duplicate rejection. Research samples never enter the ledger.
 - **BLOCKED** Debug APK and Android end-to-end checks. The API 36 x86_64 emulator appeared in ADB, but Maven access was blocked during compilation. Offline Gradle lacked kotlinx-coroutines-android 1.9.0 and okio-jvm 3.9.1. No APK was installed. Some plugins still warn about deprecated Kotlin Gradle integration.
 - **BLOCKED** Release APK and AAB await an approved HTTPS API base. Live push requires Firebase configuration and a device. **NOT TESTED** Physical phone, production signing, native iOS rerun and the full device matrix. Previous iOS results follow.
 

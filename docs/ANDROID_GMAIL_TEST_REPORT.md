@@ -1,10 +1,10 @@
 # Android Gmail verification · 24 December 2026
 
-PR #13 remains a draft. Verified on Windows at `e352b13` with application code from `16c50eb`. All mailbox examples use synthetic receipts. No shared database was used.
+Verified on Windows at `e352b13` with application code from `16c50eb`. All mailbox examples use synthetic receipts. No shared database was used.
 
 ## Text-only update
 
-All 61 Flutter tests passed and Flutter analysis reported no issues. The Android PDF reader compiled separately against the Android SDK and Flutter embedding. Regression tests cover ignoring image attachments without downloading them, preserving accompanying email text, and skipping inline images. The PDF channel is mocked in Flutter tests. The new build still needs an APK rebuild and device smoke test.
+All 61 Flutter tests passed and Flutter analysis reported no issues. The Android PDF reader compiled separately against the Android SDK and Flutter embedding. Regression tests cover ignoring image attachments without downloading them, preserving accompanying email text, and skipping inline images. The PDF channel is mocked in Flutter tests. The rebuilt debug APK passed archive integrity and signing checks. Its Flutter kernel matched all 11 Dart source files at `07a46f4`. The APK contained neither the ML Kit OCR model assets nor the old image sampling helper.
 
 ## Earlier automated checks at e352b13
 
@@ -51,10 +51,18 @@ Arif reported all ten scenarios passed on 24 December 2026. These are tester-rep
 | T09 | Keep expense histories separate across accounts | PASS |
 | T10 | Trigger the spending alert without duplicates | PASS |
 
-### Remaining device coverage
+### Device follow-up after image recognition removal
 
-- Android — explicit Gmail permission denial was not separately confirmed. On the new build, confirm text and embedded-text PDF previews on API 35+ and verify that image-only messages produce no expense.
-- iOS — verify existing OAuth, PDF preview, edit and save, manual expenses and alerts on a native build. Record the device, build and outcome without mailbox content.
+Arif confirmed the following Android checks passed after the change.
+
+| Scenario | Result |
+|---|---|
+| Import a receipt from email text | PASS |
+| Import a PDF with embedded text | PASS |
+| Exclude image-only receipts | PASS |
+| Explicitly deny Gmail permission | PASS |
+
+Arif also reported that the iOS teammate completed native regression testing successfully. The exact iOS revision, device and individual results were not supplied. This is a team-reported outcome, separate from the Flutter widget tests and GitHub review approval.
 
 ## Reproduce
 
