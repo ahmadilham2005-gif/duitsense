@@ -1,6 +1,6 @@
 # Gmail receipt review on Android
 
-Optional, on demand, independent of DuitSense login and push notifications. The Android build bundles ML Kit Latin text recognition 16.0.1. No new database migration is needed. Use the existing google_sign_in 7.2.0, HTTP, crypto and HTML dependencies. Keep the existing iOS callback setup. Database owners should verify migration 004_import.sql on a disposable local database.
+Optional, on demand, independent of DuitSense login and push notifications. Receipt import uses embedded text only. No new database migration is needed. Use the existing google_sign_in 7.2.0, HTTP, crypto and HTML dependencies. Keep the existing iOS callback setup. Database owners should verify migration 004_import.sql on a disposable local database.
 
 ## Configure a test build
 
@@ -24,11 +24,10 @@ Open **Expenses → Review email receipts → Connect test Gmail**. Confirm the 
 | Input | Android handling |
 |---|---|
 | Plain text and HTML | Reads nested MIME parts, selecting one alternative to avoid counting the same amount twice. |
-| PDF | Reads up to five pages. Android API 35+ uses embedded text when it contains a supported currency amount. Other pages and older devices use on-device OCR. |
-| JPEG and WebP | Uses bundled on-device OCR. Live recognition still needs confirmation. |
-| PNG | Skips standalone PNG attachments. Eligible text and PDF parts in the same message can still be read. |
+| PDF | Android 15 (API 35) or newer reads embedded text from up to five pages. Earlier Android versions skip PDF content. |
+| Images | All image attachments, including PNG, JPEG and WebP, are ignored. Image-only PDFs have no text to import. |
 
-Each decoded part is limited to 2,000,000 bytes. The reader skips oversized parts and rejects PDFs over five pages. An unreadable attachment can prevent a message from appearing. A payment in a PNG alone will not produce a preview.
+Each decoded part is limited to 2,000,000 bytes. The reader skips oversized parts and rejects PDFs over five pages. An unreadable attachment can prevent a message from appearing. If an email includes an image, the scanner can still import a valid receipt from its text or a supported PDF.
 
 Check the merchant, amount, date and category. Only eligible single-amount MYR expenses can be saved. Tap **Edit details** to correct the amount, date or category, then **Review changes**. Confirm the expense only once. The date must fall in the active cycle through today in Malaysia. Skip bills already entered separately. Reopen the screen to scan again or disconnect. See the [verification report](ANDROID_GMAIL_TEST_REPORT.md) for examples and pending device checks.
 

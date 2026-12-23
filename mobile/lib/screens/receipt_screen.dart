@@ -188,21 +188,12 @@ Future<String> receiptBody(
       .split(';')
       .first
       .trim();
-  final genericImage =
-      (type == 'application/octet-stream' || type.isEmpty) &&
-      RegExp(
-        r'\.(jpe?g|webp)$',
-        caseSensitive: false,
-      ).hasMatch(part['filename'] as String? ?? '');
-  final image =
-      defaultTargetPlatform == TargetPlatform.android &&
-      (genericImage ||
-          const {'image/jpeg', 'image/webp', 'image/jpg'}.contains(type));
+  if (type.startsWith('image/')) return '';
   final pdf =
       type == 'application/pdf' &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
-  if (pdf || image || type == 'text/plain' || type == 'text/html') {
+  if (pdf || type == 'text/plain' || type == 'text/html') {
     Json body = part['body'] ?? <String, dynamic>{};
     if ((body['size'] ?? 0) > 2000000) return '';
     if (body['attachmentId'] != null) {
@@ -212,19 +203,11 @@ Future<String> receiptBody(
     if (encoded is! String || encoded.length > 2666670) return '';
     final bytes = base64Url.decode(base64Url.normalize(encoded));
     if (bytes.length > 2000000) return '';
-    if (pdf || image) {
+    if (pdf) {
       if (bytes.isEmpty) return '';
-      if (pdf) {
-        final text = await _channel.invokeMethod<String>('pdf', bytes) ?? '';
-        if (text.trim().isNotEmpty) sources?.add('PDF');
-        return text;
-      }
-      final text = await _channel.invokeMethod<String>('image', bytes) ?? '';
-      if (text.trim().isNotEmpty) sources?.add('Image OCR');
-      return text.replaceAll(
-        RegExp(r'\bR\s+M(?=\s*\d)', caseSensitive: false),
-        'RM',
-      );
+      final text = await _channel.invokeMethod<String>('pdf', bytes) ?? '';
+      if (text.trim().isNotEmpty) sources?.add('PDF');
+      return text;
     }
     final text = utf8.decode(bytes, allowMalformed: true);
     return type == 'text/html' ? receiptHtml(text) : text;

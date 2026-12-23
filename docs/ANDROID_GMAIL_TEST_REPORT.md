@@ -2,7 +2,11 @@
 
 PR #13 remains a draft. Verified on Windows at `e352b13` with application code from `16c50eb`. All mailbox examples use synthetic receipts. No shared database was used.
 
-## Automated checks
+## Text-only update
+
+All 61 Flutter tests passed and Flutter analysis reported no issues. The Android PDF reader compiled separately against the Android SDK and Flutter embedding. Regression tests cover ignoring image attachments without downloading them, preserving accompanying email text, and skipping inline images. The PDF channel is mocked in Flutter tests. The new build still needs an APK rebuild and device smoke test.
+
+## Earlier automated checks at e352b13
 
 | Check | Result | Evidence |
 |---|---|---|
@@ -28,7 +32,7 @@ The signature check was on the earlier APK. The new build was not tested on a de
 
 ## Device evidence and handover
 
-The Android emulator showed the approved Gmail connection and populated previews for Test Cafe (RM2.00, Food, email text) and Test Shop (RM45.00, Shopping, PDF), both dated 2026-12-23. The tester reported PDF success. Earlier PNG recognition failed. The current scope skips PNGs. Device verification of JPEG, WebP and scanned PDFs remains open.
+The Android emulator showed the approved Gmail connection and populated previews for Test Cafe (RM2.00, Food, email text) and Test Shop (RM45.00, Shopping, PDF), both dated 2026-12-23. The tester reported PDF success. The current scope excludes all image recognition.
 
 ### Android manual checklist
 
@@ -49,7 +53,7 @@ Arif reported all ten scenarios passed on 24 December 2026. These are tester-rep
 
 ### Remaining device coverage
 
-- Android — explicit Gmail permission denial was not separately confirmed. JPEG, WebP and scanned PDF OCR were outside the ten scenarios.
+- Android — explicit Gmail permission denial was not separately confirmed. On the new build, confirm text and embedded-text PDF previews on API 35+ and verify that image-only messages produce no expense.
 - iOS — verify existing OAuth, PDF preview, edit and save, manual expenses and alerts on a native build. Record the device, build and outcome without mailbox content.
 
 ## Reproduce
