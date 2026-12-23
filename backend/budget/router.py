@@ -94,7 +94,8 @@ def expense(body: Expense, db: Session):
     day = body.expense_date or today
     if not cycle["start_date"] <= day <= today:
         raise HTTPException(422, "Use a date in this cycle through today.")
-    return record(cur, uid, cycle, day, body.amount, body.category, "MANUAL")
+    source = "GMAIL" if isinstance(body, Receipt) else "MANUAL"
+    return record(cur, uid, cycle, day, body.amount, body.category, source)
 
 
 @router.post("/bills", status_code=201)

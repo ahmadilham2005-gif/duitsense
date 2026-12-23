@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -15,6 +16,47 @@ const _channel = MethodChannel('duitsense/receipts');
 const _scopes = ['https://www.googleapis.com/auth/gmail.readonly'];
 Future<void>? _initialization;
 
+String? receiptDay(String text) {
+  final matches = RegExp(
+    r'\b(?:\d{4}-\d\d-\d\d|\d{1,2}[-/]\d{1,2}[-/]\d{4}|'
+    r'\d{1,2} [A-Za-z]{3,9} \d{4}|[A-Za-z]{3,9} \d{1,2}, \d{4})\b',
+  ).allMatches(text);
+  final days = <String>{};
+  for (final match in matches) {
+    final parts = match[0]!.replaceAll(',', '').split(RegExp(r'[-/ ]'));
+    if (parts.first.length == 4 && int.tryParse(parts.first) != null) {
+      days.add(match[0]!);
+      continue;
+    }
+    if (int.tryParse(parts.first) == null) {
+      final month = parts.first;
+      parts[0] = parts[1];
+      parts[1] = month;
+    }
+    const names = [
+      'january', 'february', 'march', 'april', 'may', 'june',
+      'july', 'august', 'september', 'october', 'november', 'december',
+    ];
+    final name = parts[1].toLowerCase();
+    final month = int.tryParse(name) ??
+        names.indexWhere((m) => m == name || m.substring(0, 3) == name) + 1;
+    days.add("${parts[2]}-${month.toString().padLeft(2, '0')}-${parts[0].padLeft(2, '0')}");
+  }
+  if (days.length != 1) return null;
+  final date = DateTime.tryParse(days.single);
+  return date != null && iso(date) == days.single ? days.single : null;
+}
+
+const receiptCategories = [
+  'Food', 'Transport', 'Shopping', 'Education', 'Utilities',
+  'Entertainment', 'Other',
+];
+
+bool validReceiptAmount(String value) {
+  if (!RegExp(r'^\d{1,8}(?:\.\d{1,2})?$').hasMatch(value)) return false;
+  return RegExp('[1-9]').hasMatch(value);
+}
+
 Json? parseReceipt(String text) {
   String? extract(String p) =>
       RegExp(p, caseSensitive: false).firstMatch(text)?.group(1)?.trim();
@@ -30,6 +72,13 @@ Json? parseReceipt(String text) {
   ).allMatches(text).toList();
   if (amounts.isEmpty) return null;
   final amount = amounts.first;
+  final unsafe = RegExp(
+    r'\b(failed|unsuccessful|declined|pending|cancelled|canceled|reversed|'
+    r'void|otp|tac|promotion|promo|statement|balance|incoming|credit|'
+    r'not successful|rejected|scheduled|overdue|due|unsent|not paid|bill payment)\b|'
+    r'one.time password|[-−(]\s*(?:RM|MYR)|(?:RM|MYR)\s*[-−(]',
+    caseSensitive: false,
+  ).hasMatch(text);
   final direction =
       RegExp(r'\brefund(?:ed|s)?\b', caseSensitive: false).hasMatch(text)
       ? 'refund'
@@ -47,23 +96,29 @@ Json? parseReceipt(String text) {
       'Unknown merchant';
   final category =
       RegExp(
-        'cafe|restaurant|food|coffee',
+        'cafe|restaurant|food|coffee|mcdonald|kfc',
         caseSensitive: false,
       ).hasMatch(merchant)
       ? 'Food'
-      : RegExp('bus|train|taxi', caseSensitive: false).hasMatch(merchant)
+      : RegExp('bus|train|taxi|grab|rapid penang|rapid kl|fuel|parking', caseSensitive: false).hasMatch(merchant)
       ? 'Transport'
-      : RegExp('shop|store', caseSensitive: false).hasMatch(merchant)
+      : RegExp('shop|store|lazada', caseSensitive: false).hasMatch(merchant)
       ? 'Shopping'
+      : RegExp('book|stationery|university', caseSensitive: false).hasMatch(merchant)
+      ? 'Education'
+      : RegExp('electricity|internet|mobile data|water', caseSensitive: false).hasMatch(merchant)
+      ? 'Utilities'
+      : RegExp('cinema|streaming', caseSensitive: false).hasMatch(merchant)
+      ? 'Entertainment'
       : 'Other';
-  final day = extract(r'\b(\d{4}-\d\d-\d\d)\b');
-  final valid =
-      day != null &&
-      DateTime.tryParse(day) != null &&
-      iso(DateTime.parse(day)) == day;
+  final day = receiptDay(text);
+  final value = amount[2]!.replaceAll(',', '');
+  final valid = day != null && !unsafe && validReceiptAmount(value) &&
+      RegExp(r'\b(receipt|paid|payment|debited|purchase)\b', caseSensitive: false)
+          .hasMatch(text);
   return {
     'merchant': merchant,
-    'amount': amount[2]!.replaceAll(',', ''),
+    'amount': value,
     'date': day,
     'category': category,
     'currency': currency,
@@ -78,11 +133,53 @@ Json? parseReceipt(String text) {
 
 String receiptHtml(String raw) {
   final doc = html.parse(raw);
-  doc.querySelectorAll('script,style').forEach((element) => element.remove());
-  for (final e in doc.querySelectorAll('br,p,div,tr')) {
+  doc.querySelectorAll('script,style,noscript,iframe').forEach((element) => element.remove());
+  for (final e in doc.querySelectorAll('br,p,div,tr,td')) {
     e.append(html.parseFragment('\n'));
   }
   return doc.body?.text ?? '';
+}
+
+Future<String> receiptBody(
+  Json part, {
+  required Future<Json> Function(String) attachment,
+  int depth = 0,
+}) async {
+  if (depth > 12) throw const FormatException('MIME nesting limit');
+  final type = part['mimeType'];
+  if (type == 'application/pdf' && defaultTargetPlatform != TargetPlatform.iOS) {
+    return '';
+  }
+  if (type == 'application/pdf' ||
+      type == 'text/plain' ||
+      type == 'text/html') {
+    Json body = part['body'] ?? <String, dynamic>{};
+    if ((body['size'] ?? 0) > 2000000) return '';
+    if (body['attachmentId'] != null) {
+      body = await attachment(body['attachmentId'] as String);
+    }
+    final encoded = body['data'];
+    if (encoded is! String || encoded.length > 2666670) return '';
+    final bytes = base64Url.decode(base64Url.normalize(encoded));
+    if (bytes.length > 2000000) return '';
+    if (type == 'application/pdf') {
+      return await _channel.invokeMethod<String>('pdf', bytes) ?? '';
+    }
+    final text = utf8.decode(bytes, allowMalformed: true);
+    return type == 'text/html' ? receiptHtml(text) : text;
+  }
+  final parts = <String>[];
+  for (final child in part['parts'] ?? []) {
+    final text = await receiptBody(
+      child,
+      attachment: attachment,
+      depth: depth + 1,
+    );
+    if (text.trim().isNotEmpty) parts.add(text);
+  }
+  return type == 'multipart/alternative' && parts.isNotEmpty
+      ? parts.last
+      : parts.join('\n');
 }
 
 class ReceiptScreen extends StatefulWidget {
@@ -97,10 +194,52 @@ class _ReceiptState extends State<ReceiptScreen> {
   final client = http.Client();
   final rows = <Json>[];
   bool busy = false;
+  bool connected = false;
+  static const androidClient = String.fromEnvironment('GMAIL_SERVER_CLIENT_ID');
+
+  Future<void> initialize(GoogleSignIn google) async {
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    if (kIsWeb || (!android && defaultTargetPlatform != TargetPlatform.iOS)) {
+      throw const ApiError('Use Android or iOS to import receipts.');
+    }
+    final id = android
+        ? androidClient.trim()
+        : await _channel.invokeMethod<String>('clientId');
+    if (id == null || !id.endsWith('.apps.googleusercontent.com')) {
+      throw ApiError(android
+          ? 'Gmail is not configured. Set GMAIL_SERVER_CLIENT_ID to the Web OAuth client ID.'
+          : 'Set the iOS Google OAuth client and callback scheme first.');
+    }
+    try {
+      await (_initialization ??= android
+          ? google.initialize(serverClientId: id)
+          : google.initialize(clientId: id));
+    } catch (_) {
+      _initialization = null;
+      rethrow;
+    }
+  }
+
+  Future<void> disconnect() async {
+    setState(() {
+      busy = true;
+      rows.clear();
+    });
+    try {
+      await GoogleSignIn.instance.disconnect();
+      connected = false;
+      notice = 'Gmail disconnected. Previously saved expenses remain.';
+    } catch (_) {
+      notice = 'Could not revoke access. Retry or remove access in your Google Account.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
   String notice =
       'Use a dedicated test Gmail inbox. Read-only access checks up to ten matching messages. Only confirmed expense fields and a duplicate check ID leave this device for DuitSense.';
   @override
   void dispose() {
+    rows.clear();
     client.close();
     super.dispose();
   }
@@ -110,6 +249,7 @@ class _ReceiptState extends State<ReceiptScreen> {
     Map<String, String> headers, [
     Map<String, String>? query,
   ]) async {
+    if (!mounted) throw const ApiError('Scan cancelled.');
     final r = await client
         .get(
           Uri.https(
@@ -120,7 +260,12 @@ class _ReceiptState extends State<ReceiptScreen> {
           headers: headers,
         )
         .timeout(const Duration(seconds: 15));
+    if (!mounted) throw const ApiError('Scan cancelled.');
+    if (r.statusCode == 429) {
+      throw const ApiError('Gmail request limit reached. Retry later.');
+    }
     if (r.statusCode == 401) {
+      connected = false;
       await GoogleSignIn.instance.signOut();
       throw const ApiError(
         'Gmail access expired or was revoked. Reconnect to continue.',
@@ -139,63 +284,20 @@ class _ReceiptState extends State<ReceiptScreen> {
     return jsonDecode(utf8.decode(r.bodyBytes)) as Json;
   }
 
-  Future<String> _body(
-    Json part,
-    String id,
-    Map<String, String> headers,
-  ) async {
-    final type = part['mimeType'];
-    if (type == 'application/pdf' ||
-        type == 'text/plain' ||
-        type == 'text/html') {
-      Json body = part['body'];
-      if ((body['size'] ?? 0) > 2000000) return '';
-      if (body['attachmentId'] != null) {
-        body = await _fetch(
-          '/$id/attachments/${body['attachmentId']}',
-          headers,
-        );
-      }
-      final bytes = base64Url.decode(base64Url.normalize(body['data'] ?? ''));
-      if (type == 'application/pdf') {
-        return await _channel.invokeMethod<String>('pdf', bytes) ?? '';
-      }
-      final text = utf8.decode(bytes, allowMalformed: true);
-      return type == 'text/html' ? receiptHtml(text) : text;
-    }
-    final parts = <String>[];
-    for (final child in part['parts'] ?? []) {
-      final text = await _body(child, id, headers);
-      if (text.trim().isNotEmpty) parts.add(text);
-    }
-    return type == 'multipart/alternative' && parts.isNotEmpty
-        ? parts.last
-        : parts.join('\n');
-  }
-
   Future<void> connect() async {
+    if (busy) return;
     setState(() {
       busy = true;
       rows.clear();
       notice = 'Checking receipts…';
     });
     try {
-      if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
-        throw const ApiError(
-          'Receipt import is currently available on configured iPhones.',
-        );
-      }
-      final clientId = await _channel.invokeMethod<String>('clientId');
-      if (clientId == null ||
-          !clientId.endsWith('.apps.googleusercontent.com')) {
-        throw const ApiError(
-          'Set the iOS Google OAuth client and callback scheme first.',
-        );
-      }
       final google = GoogleSignIn.instance;
-      await (_initialization ??= google.initialize(clientId: clientId));
+      await initialize(google);
+      if (!mounted) return;
       final user = await google.authenticate();
       if (!mounted) return;
+      connected = true;
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -216,6 +318,7 @@ class _ReceiptState extends State<ReceiptScreen> {
         ),
       );
       if (approved != true || !mounted) {
+        connected = false;
         await google.signOut();
         throw const ApiError('Mailbox check cancelled.');
       }
@@ -224,15 +327,31 @@ class _ReceiptState extends State<ReceiptScreen> {
         promptIfNecessary: true,
       );
       if (headers == null) throw const ApiError('Gmail access was declined.');
+      if (!mounted) return;
       final page = await _fetch('', headers, {
         'q': 'newer_than:30d {receipt transaction payment refund transfer credited}',
         'maxResults': '10',
       });
-      for (final message in page['messages'] ?? []) {
+      for (final message in (page['messages'] as List? ?? []).take(10)) {
         if (!mounted) return;
         final id = message['id'] as String;
         final full = await _fetch('/$id', headers, {'format': 'full'});
-        final row = parseReceipt(await _body(full['payload'], id, headers));
+        Json? row;
+        try {
+          if (full['payload'] is! Json) continue;
+          final text = await receiptBody(
+            full['payload'],
+            attachment: (key) => _fetch('/$id/attachments/$key', headers),
+          );
+          row = parseReceipt(text);
+        } on FormatException {
+          continue;
+        } on PlatformException {
+          continue;
+        } on TypeError {
+          continue;
+        }
+        if (!mounted) return;
         if (row != null) {
           rows.add({
             ...row,
@@ -242,11 +361,18 @@ class _ReceiptState extends State<ReceiptScreen> {
           });
         }
       }
-      notice = rows.isEmpty ? 'No supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR expenses with an ISO date can be saved.';
+      notice = rows.isEmpty ? 'No supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR expenses with a valid date can be saved.';
+    } on TimeoutException {
+      rows.clear();
+      notice = 'Gmail timed out. Check your connection and retry.';
+    } on http.ClientException {
+      rows.clear();
+      notice = 'Cannot reach Gmail. Check your network and retry.';
     } on GoogleSignInException catch (e) {
       rows.clear();
-      notice =
-          'Google sign-in could not finish (${e.code.name}). Check the invited test account and try again.';
+      notice = e.code.name == 'canceled'
+          ? 'Sign-in cancelled. Retry or check the Android signing configuration.'
+          : 'Google sign-in could not finish (${e.code.name}). Check the invited test account and try again.';
     } on ApiError catch (e) {
       rows.clear();
       notice = e.message;
@@ -263,6 +389,7 @@ class _ReceiptState extends State<ReceiptScreen> {
   }
 
   Future<void> save(Json row) async {
+    if (busy || !mounted) return;
     setState(() => busy = true);
     try {
       await widget.api.budget('receipts', {
@@ -272,8 +399,18 @@ class _ReceiptState extends State<ReceiptScreen> {
         'category': row['category'],
         'amount': row['amount'],
       });
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Expense imported')),
+        );
+        Navigator.pop(context, true);
+      }
     } on ApiError catch (e) {
+      if (mounted && e.status == 401) {
+        rows.clear();
+        Navigator.pop(context, false);
+        return;
+      }
       if (mounted) {
         setState(() {
           busy = false;
@@ -290,12 +427,23 @@ class _ReceiptState extends State<ReceiptScreen> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          const Text(
+            'Optional read-only Gmail access finds payment emails from the last '
+            '30 days. Review before saving. Skip bills already recorded. '
+            'Disconnect here to revoke access or use your Google Account.',
+          ),
+          const SizedBox(height: 12),
           Text(notice),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: busy ? null : connect,
-            child: const Text('Connect test Gmail'),
+            child: Text(connected ? 'Scan again' : 'Connect test Gmail'),
           ),
+          if (connected || _initialization != null)
+            TextButton(
+              onPressed: busy ? null : disconnect,
+              child: const Text('Disconnect Gmail'),
+            ),
           if (busy) const LinearProgressIndicator(),
           for (final row in rows)
             Card(
@@ -313,9 +461,11 @@ class _ReceiptState extends State<ReceiptScreen> {
                     ),
                     Text("${row['category']} · ${row['direction']}"),
                     if (row['eligible'])
-                      OutlinedButton(
-                        onPressed: busy ? null : () => save(row),
-                        child: const Text('Confirm and save expense'),
+                      _Review(
+                        key: ObjectKey(row),
+                        row: row,
+                        busy: busy,
+                        save: save,
                       )
                     else
                       const Text('Review only · no debit'),
@@ -325,6 +475,85 @@ class _ReceiptState extends State<ReceiptScreen> {
             ),
         ],
       ),
+    ),
+  );
+}
+
+class _Review extends StatefulWidget {
+  const _Review({
+    required super.key,
+    required this.row,
+    required this.busy,
+    required this.save,
+  });
+
+  final Json row;
+  final bool busy;
+  final Future<void> Function(Json) save;
+
+  @override
+  State<_Review> createState() => _ReviewState();
+}
+
+class _ReviewState extends State<_Review> {
+  final form = GlobalKey<FormState>();
+  late String category = widget.row['category'];
+  late String amount = widget.row['amount'];
+  late String day = widget.row['date'];
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextFormField(
+          enabled: !widget.busy,
+          initialValue: amount,
+          decoration: const InputDecoration(labelText: 'Expense (RM)'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (value) => amount = value.trim(),
+          validator: (_) => validReceiptAmount(amount)
+              ? null
+              : 'Enter a positive amount with up to two decimal places.',
+        ),
+        TextFormField(
+          enabled: !widget.busy,
+          initialValue: day,
+          decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
+          onChanged: (value) => day = value.trim(),
+          validator: (_) => receiptDay(day) == day &&
+                  !DateTime.parse(day).isAfter(todayMY())
+              ? null
+              : 'Use a valid date through today.',
+        ),
+        DropdownButton<String>(
+          value: category,
+          isExpanded: true,
+          items: [
+            for (final name in receiptCategories)
+              DropdownMenuItem(value: name, child: Text(name)),
+          ],
+          onChanged: widget.busy
+              ? null
+              : (value) => setState(() => category = value ?? category),
+        ),
+        OutlinedButton(
+          onPressed: widget.busy
+              ? null
+              : () {
+                  if (form.currentState!.validate()) {
+                    widget.save({
+                      ...widget.row,
+                      'category': category,
+                      'amount': amount,
+                      'date': day,
+                    });
+                  }
+                },
+          child: const Text('Confirm and save expense'),
+        ),
+      ],
     ),
   );
 }
