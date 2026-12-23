@@ -1,12 +1,24 @@
 # DuitSense
 
+## Startup and liquid glass panels
+
+| Launch preview | Sign-in | Home |
+| --- | --- | --- |
+| <img src="docs/redesign/startup.gif" width="245" alt="Animated mint and indigo rings around the DS logo"> | <img src="docs/redesign/login.png" width="245" alt="Translucent sign-in panel"> | <img src="docs/redesign/home.png" width="245" alt="Daily allowance and glass forecast panels"> |
+
+The DS rings animate while the app initializes. On a fast launch the intro lasts about 1.15 seconds. If account restoration takes longer, the screen continues to show activity until the account, sign-in or recovery screen is ready.
+
+- Refreshing and signing out use the full-screen animation. Smaller rings show progress during authentication, pay-cycle saves, expense and bill entry, payment recording, receipt processing and notification settings or history requests.
+- Reduced motion skips the timed intro and keeps the rings still. High contrast replaces translucent panels with opaque surfaces.
+- The shared [Flutter components](mobile/lib/glass.dart) draw the rings and apply clipped background blur. The looping preview uses Flutter test frames. Actual wait times depend on the device and network.
+
 ## Dashboard and visual identity
 
 DuitSense shows how much you can spend each day until payday, after accounting for bills, protected savings and your buffer. Choose **Explore a read-only demo** on the sign-in screen to try the five tabs without creating an account.
 
-| Previous Home | Updated Home | Insights in dark mode |
+| Previous Home | Wide layout | Insights in dark mode |
 | --- | --- | --- |
-| <img src="docs/redesign/before-home.png" width="260" alt="Previous daily limit and spending chart"> | <img src="docs/redesign/home.png" width="260" alt="New daily limit card and balance visibility control"> | <img src="docs/redesign/insights.png" width="260" alt="Weekly bars and selected Food category"> |
+| <img src="docs/redesign/before-home.png" width="260" alt="Previous daily limit and spending chart"> | <img src="docs/redesign/wide.png" width="340" alt="Dark layout with sidebar"> | <img src="docs/redesign/insights.png" width="260" alt="Weekly bars and selected Food category"> |
 
 [Previous sign-in](docs/redesign/before-login.png) · [Updated sign-in](docs/redesign/login.png) · [Wide layout](docs/redesign/wide.png)
 
@@ -23,7 +35,7 @@ The [DS mark](mobile/brand/mark.svg) supplies the Flutter logo, Android, iOS, ma
 
 From `mobile`, run `flutter pub get`, `flutter analyze`, `flutter test` and, on macOS with Xcode, `flutter build ios --simulator`.
 
-All 18 tests passed and analysis reported no issues. Coverage includes authentication, offline recovery, pay-cycle editing, forecast scenarios, expense entry, alerts, receipt review, Home visibility and wide-screen category selection. The iOS simulator build succeeded. Android runtime, physical devices, live Gmail, push delivery and production API access were not tested in this pass.
+All 21 tests passed and analysis reported no issues. Coverage includes authentication, offline recovery, pay-cycle editing, forecast scenarios, expense entry, alerts, receipt review, Home visibility and wide-screen category selection. The loading tests check delayed startup, reduced motion, high contrast and animation cleanup. The iOS simulator build succeeded. Android runtime, physical devices, live Gmail, push delivery and production API access were not tested in this pass.
 
 ## Version 1.0.2+3 · Android setup and test results
 
