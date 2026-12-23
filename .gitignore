@@ -223,6 +223,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# Firebase keys
+firebase-key.json
+backend/firebase-key.json
+google-services.json
 # Private receipt research and OAuth credentials
 receipts/
 receipt_samples/

@@ -1,14 +1,47 @@
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Optional
-from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from auth.database import get_connection
+import firebase_admin
+from firebase_admin import credentials, messaging
+
+if not firebase_admin._apps:
+    cred = credentials.Certificate("firebase-key.json")
+    firebase_admin.initialize_app(cred)
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
+
+
+def send_push_notification(fcm_token: Optional[str], title: str, body: str):
+    """Send a push notification via Firebase Cloud Messaging."""
+    if not fcm_token:
+        return
+    try:
+        message = messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            token=fcm_token,
+        )
+        messaging.send(message)
+    except Exception as e:
+        print(f"FCM push failed: {e}")
+
+
+def _is_in_quiet_hours(
+    now_local: time,
+    quiet_start: Optional[time],
+    quiet_end: Optional[time],
+) -> bool:
+    """Return True if now_local falls inside the user's quiet hours window."""
+    if not quiet_start or not quiet_end:
+        return False
+    if quiet_start <= quiet_end:
+        return quiet_start <= now_local <= quiet_end
+    # Handles overnight windows (e.g., 22:00 to 07:00)
+    return now_local >= quiet_start or now_local <= quiet_end
 
 
 class NotificationPrefsUpdate(BaseModel):
@@ -16,29 +49,20 @@ class NotificationPrefsUpdate(BaseModel):
     bills: bool = True
     forecast: bool = True
     anomaly: bool = True
-    quiet_start: Optional[str] = None  # e.g. "23:00"
-    quiet_end: Optional[str] = None    # e.g. "07:00"
 
 
-def _is_in_quiet_hours(now_time: time, start: Optional[time], end: Optional[time]) -> bool:
-    """Return True if now_time falls inside [start, end], handling overnight spans."""
-    if not start or not end:
-        return False
-    if start <= end:
-        # Same-day window, e.g., 13:00 to 15:00
-        return start <= now_time <= end
-    # Overnight window, e.g., 23:00 to 07:00
-    return now_time >= start or now_time <= end
+class FcmTokenUpdate(BaseModel):
+    fcm_token: str
 
 
 @router.get("/{user_id}")
-def get_notifications(user_id: UUID):
-    """Get a user's notification history (newest first)."""
+def get_notifications(user_id: int):
+    """Fetch notification history for a user."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, type, priority, message, sent_at
+                SELECT id, type, priority, message, sent_at, read_at
                 FROM notifications
                 WHERE user_id = %s
                 ORDER BY sent_at DESC
@@ -47,7 +71,6 @@ def get_notifications(user_id: UUID):
                 (user_id,),
             )
             rows = cur.fetchall()
-
     return [
         {
             "id": r[0],
@@ -55,93 +78,103 @@ def get_notifications(user_id: UUID):
             "priority": r[2],
             "message": r[3],
             "sent_at": r[4].isoformat() if r[4] else None,
+            "read_at": r[5].isoformat() if r[5] else None,
         }
         for r in rows
     ]
 
 
 @router.put("/{user_id}/prefs")
-def update_preferences(user_id: UUID, prefs: NotificationPrefsUpdate):
-    """Update notification preferences and quiet hours."""
-    prefs_json = {
-        "limit": prefs.limit,
-        "bills": prefs.bills,
-        "forecast": prefs.forecast,
-        "anomaly": prefs.anomaly,
-    }
+def update_preferences(user_id: int, payload: NotificationPrefsUpdate):
+    """Update notification preferences in notification_preferences."""
     with get_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT user_id FROM app_user WHERE user_id = %s", (user_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="User not found")
+
             cur.execute(
                 """
-                UPDATE profiles
-                SET notif_prefs = %s::jsonb,
-                    quiet_start = %s,
-                    quiet_end = %s
-                WHERE id = %s
-                RETURNING id
+                INSERT INTO notification_preferences (user_id, notif_prefs, updated_at)
+                VALUES (%s, %s::jsonb, now())
+                ON CONFLICT (user_id)
+                DO UPDATE SET notif_prefs = EXCLUDED.notif_prefs, updated_at = now()
                 """,
-                (
-                    str(prefs_json)
-                    .replace("'", '"')
-                    .replace("True", "true")
-                    .replace("False", "false"),
-                    prefs.quiet_start,
-                    prefs.quiet_end,
-                    user_id,
-                ),
+                (user_id, payload.model_dump_json()),
             )
-            if not cur.fetchone():
-                raise HTTPException(status_code=404, detail="User profile not found")
         conn.commit()
-
-    return {"status": "updated", "notif_prefs": prefs_json}
+    return {"status": "preferences_updated"}
 
 
 @router.post("/{user_id}/check")
-def check_and_generate_alerts(user_id: UUID):
+def check_and_generate_alerts(user_id: int):
     """
-    Core Smart Notification engine:
-    Checks daily limit, upcoming bills, forecast shortfall, and spending anomalies.
-    - Respects user preferences (notif_prefs)
-    - Skips duplicate alert types already sent today (anti-spam)
-    - Suppresses non-urgent ('info') alerts during quiet hours
-    - Adapts alert tone using K-Means spending_type (saver / balanced / impulsive)
+    Core Smart Notification engine aligned with PostgreSQL schema:
+    Uses app_user, notification_preferences, pay_cycle, user_profile, expense, bill, forecasts, notifications.
     """
     today = date.today()
     now_local = datetime.now().time()
     alerts_to_create = []
+    created = []
+    pushes_to_send = []
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # 1. Fetch user profile, preferences, quiet hours & spending_type
+            # 1. Verify user exists in app_user
+            cur.execute("SELECT user_id FROM app_user WHERE user_id = %s", (user_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="User not found")
+
+            # 2. Fetch notification preferences, quiet hours & fcm_token
             cur.execute(
                 """
-                SELECT current_balance, protected_savings, next_payday,
-                       notif_prefs, quiet_start, quiet_end, spending_type
-                FROM profiles
-                WHERE id = %s
+                SELECT notif_prefs, quiet_start, quiet_end, fcm_token
+                FROM notification_preferences
+                WHERE user_id = %s
                 """,
                 (user_id,),
             )
-            profile = cur.fetchone()
-            if not profile:
-                raise HTTPException(status_code=404, detail="User profile not found")
+            np_row = cur.fetchone()
+            if np_row:
+                notif_prefs, quiet_start, quiet_end, fcm_token = np_row
+            else:
+                notif_prefs, quiet_start, quiet_end, fcm_token = None, None, None, None
 
-            (
-                current_balance,
-                protected_savings,
-                next_payday,
-                notif_prefs,
-                quiet_start,
-                quiet_end,
-                spending_type,
-            ) = profile
+            # 3. Fetch active pay_cycle for balance, protected_savings & next_payday
+            cur.execute(
+                """
+                SELECT cycle_id, opening_balance, protected_savings, next_payday
+                FROM pay_cycle
+                WHERE user_id = %s AND is_active = 'Y'
+                ORDER BY start_date DESC
+                LIMIT 1
+                """,
+                (user_id,),
+            )
+            cycle_row = cur.fetchone()
+            if cycle_row:
+                cycle_id, opening_balance, protected_savings, next_payday = cycle_row
+            else:
+                cycle_id, opening_balance, protected_savings, next_payday = None, Decimal(0), Decimal(0), None
+
+            # 4. Fetch latest spending_type from user_profile
+            cur.execute(
+                """
+                SELECT spending_type FROM user_profile
+                WHERE user_id = %s
+                ORDER BY computed_at DESC
+                LIMIT 1
+                """,
+                (user_id,),
+            )
+            up_row = cur.fetchone()
+            spending_type = up_row[0] if up_row else "balanced"
 
             prefs = notif_prefs or {"limit": True, "bills": True, "forecast": True, "anomaly": True}
             in_quiet_hours = _is_in_quiet_hours(now_local, quiet_start, quiet_end)
             persona = (spending_type or "balanced").lower()
 
-            # 2. Check which alert types were already sent today (anti-spam)
+            # 5. Check which alert types were already sent today (anti-spam)
             cur.execute(
                 """
                 SELECT DISTINCT type FROM notifications
@@ -151,19 +184,27 @@ def check_and_generate_alerts(user_id: UUID):
             )
             sent_today = {row[0] for row in cur.fetchall()}
 
-            # 3. Rule 1: Daily Spending Limit Alert (personalized by spending_type)
+            # 6. Rule 1: Daily Spending Limit Alert
             if prefs.get("limit", True) and "limit" not in sent_today and next_payday:
                 days_left = max((next_payday - today).days, 1)
-                spendable = max(
-                    (current_balance or Decimal(0)) - (protected_savings or Decimal(0)),
-                    Decimal(0),
-                )
+
+                if cycle_id:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(amount), 0) FROM expense WHERE user_id = %s AND cycle_id = %s",
+                        (user_id, cycle_id),
+                    )
+                    spent_in_cycle = cur.fetchone()[0]
+                else:
+                    spent_in_cycle = Decimal(0)
+
+                current_balance = (opening_balance or Decimal(0)) - spent_in_cycle
+                spendable = max(current_balance - (protected_savings or Decimal(0)), Decimal(0))
                 safe_daily_limit = spendable / days_left
 
                 cur.execute(
                     """
-                    SELECT COALESCE(SUM(amount), 0) FROM expenses
-                    WHERE user_id = %s AND spent_at::date = %s
+                    SELECT COALESCE(SUM(amount), 0) FROM expense
+                    WHERE user_id = %s AND expense_date = %s
                     """,
                     (user_id, today),
                 )
@@ -200,14 +241,14 @@ def check_and_generate_alerts(user_id: UUID):
                         )
                     alerts_to_create.append(("limit", "info", msg))
 
-            # 4. Rule 2: Upcoming Bills Due Within 3 Days
+            # 7. Rule 2: Upcoming Bills Due Within 3 Days
             if prefs.get("bills", True) and "bill" not in sent_today:
                 cur.execute(
                     """
-                    SELECT name, amount, due_date FROM bills
-                    WHERE user_id = %s AND is_paid = false
-                      AND due_date BETWEEN %s AND (%s + interval '3 days')
-                    ORDER BY due_date ASC
+                    SELECT name, amount, next_due_date FROM bill
+                    WHERE user_id = %s AND is_active = 'Y'
+                      AND next_due_date BETWEEN %s AND (%s + interval '3 days')
+                    ORDER BY next_due_date ASC
                     LIMIT 1
                     """,
                     (user_id, today, today),
@@ -225,7 +266,7 @@ def check_and_generate_alerts(user_id: UUID):
                         )
                     )
 
-            # 5. Rule 3: Forecast Shortfall Alert (personalized by spending_type)
+            # 8. Rule 3: Forecast Shortfall Alert
             if prefs.get("forecast", True) and "forecast" not in sent_today:
                 cur.execute(
                     """
@@ -256,12 +297,12 @@ def check_and_generate_alerts(user_id: UUID):
                         )
                     alerts_to_create.append(("forecast", "urgent", msg))
 
-            # 6. Rule 4: Anomaly Detection (single expense > 2.5x user's average)
+            # 9. Rule 4: Anomaly Detection (single expense > 2.5x user's average)
             if prefs.get("anomaly", True) and "anomaly" not in sent_today:
                 cur.execute(
                     """
-                    SELECT AVG(amount) FROM expenses
-                    WHERE user_id = %s AND spent_at::date < %s
+                    SELECT AVG(amount) FROM expense
+                    WHERE user_id = %s AND expense_date < %s
                     """,
                     (user_id, today),
                 )
@@ -271,8 +312,8 @@ def check_and_generate_alerts(user_id: UUID):
                 if avg_amount:
                     cur.execute(
                         """
-                        SELECT merchant, amount FROM expenses
-                        WHERE user_id = %s AND spent_at::date = %s
+                        SELECT merchant, amount FROM expense
+                        WHERE user_id = %s AND expense_date = %s
                           AND amount > %s
                         ORDER BY amount DESC
                         LIMIT 1
@@ -291,15 +332,14 @@ def check_and_generate_alerts(user_id: UUID):
                             )
                         )
 
-            # 7. Quiet Hours filter: skip 'info' alerts during quiet hours, allow 'urgent'
+            # 10. Quiet Hours filter
             final_alerts = [
                 (n_type, priority, message)
                 for n_type, priority, message in alerts_to_create
                 if not (in_quiet_hours and priority == "info")
             ]
 
-            # 8. Save generated alerts into the notifications table
-            created = []
+            # 11. Save generated alerts in DB
             for n_type, priority, message in final_alerts:
                 cur.execute(
                     """
@@ -319,7 +359,12 @@ def check_and_generate_alerts(user_id: UUID):
                         "sent_at": row[4].isoformat(),
                     }
                 )
+                pushes_to_send.append((f"DuitSense Alert ({n_type.title()})", message))
         conn.commit()
+
+    # 12. Send FCM push notifications only after DB commit succeeds
+    for title, body in pushes_to_send:
+        send_push_notification(fcm_token, title=title, body=body)
 
     return {
         "in_quiet_hours": in_quiet_hours,
@@ -327,3 +372,25 @@ def check_and_generate_alerts(user_id: UUID):
         "created_count": len(created),
         "notifications": created,
     }
+
+
+@router.post("/{user_id}/fcm-token")
+def save_fcm_token(user_id: int, payload: FcmTokenUpdate):
+    """Save the device's Firebase Cloud Messaging token in notification_preferences."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_id FROM app_user WHERE user_id = %s", (user_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="User not found")
+
+            cur.execute(
+                """
+                INSERT INTO notification_preferences (user_id, fcm_token, updated_at)
+                VALUES (%s, %s, now())
+                ON CONFLICT (user_id)
+                DO UPDATE SET fcm_token = EXCLUDED.fcm_token, updated_at = now()
+                """,
+                (user_id, payload.fcm_token),
+            )
+        conn.commit()
+    return {"status": "token_saved"}
