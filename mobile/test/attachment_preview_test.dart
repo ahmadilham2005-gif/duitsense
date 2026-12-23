@@ -7,6 +7,29 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('Gmail generic PNG attachment with spaced OCR currency', () async {
+    const channel = MethodChannel('duitsense/receipts');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'image');
+      return 'PAYMENT RECEIPT\nMerchant: Sample Cafe\nDate: 2026-12-24\nPayment: R M18.50';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final scan = ImageScan();
+    final text = await receiptBody(
+      {
+        'mimeType': 'application/octet-stream',
+        'filename': 'ocr-test.PNG',
+        'body': {'attachmentId': 'test'},
+      },
+      scan: scan,
+      attachment: (_) async => {'data': 'AQID'},
+    );
+    expect(scan.recognized, 1);
+    expect(parseReceipt(text)?['amount'], '18.50');
+    expect(parseReceipt(text)?['eligible'], true);
+  });
   const sample =
       'DuitSense test receipt\nMerchant: Test Shop\nDate: 2026-01-01\nPayment: RM45.00';
   for (final type in [

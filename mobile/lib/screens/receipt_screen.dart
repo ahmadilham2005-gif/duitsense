@@ -176,10 +176,17 @@ String receiptHtml(String raw) {
   return doc.body?.text ?? '';
 }
 
+class ImageScan {
+  int found = 0, attempted = 0, recognized = 0, failed = 0;
+  String get summary =>
+      'Images found: $found. Text detected: $recognized. No text: ${attempted - recognized - failed}. Failed: $failed. Skipped: ${found - attempted}.';
+}
+
 Future<String> receiptBody(
   Json part, {
   required Future<Json> Function(String) attachment,
   int depth = 0,
+  ImageScan? scan,
   Set<String>? sources,
 }) async {
   if (depth > 12) throw const FormatException('MIME nesting limit');
@@ -188,14 +195,23 @@ Future<String> receiptBody(
       .split(';')
       .first
       .trim();
+  final genericImage =
+      (type == 'application/octet-stream' || type.isEmpty) &&
+      RegExp(
+        r'\.(png|jpe?g|webp)$',
+        caseSensitive: false,
+      ).hasMatch(part['filename'] as String? ?? '');
   final image =
       defaultTargetPlatform == TargetPlatform.android &&
-      const {
-        'image/jpeg',
-        'image/png',
-        'image/webp',
-        'image/jpg',
-      }.contains(type);
+      (genericImage ||
+          const {
+            'image/x-png',
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+            'image/jpg',
+          }.contains(type));
+  if (image) scan?.found++;
   final pdf =
       type == 'application/pdf' &&
       (defaultTargetPlatform == TargetPlatform.android ||
@@ -212,11 +228,26 @@ Future<String> receiptBody(
     if (bytes.length > 2000000) return '';
     if (pdf || image) {
       if (bytes.isEmpty) return '';
-      final extracted =
-          await _channel.invokeMethod<String>(pdf ? 'pdf' : 'image', bytes) ??
-          '';
-      if (extracted.trim().isNotEmpty) sources?.add(pdf ? 'PDF' : 'Image OCR');
-      return extracted;
+      if (pdf) {
+        final text = await _channel.invokeMethod<String>('pdf', bytes) ?? '';
+        if (text.trim().isNotEmpty) sources?.add('PDF');
+        return text;
+      }
+      scan?.attempted++;
+      try {
+        final text = await _channel.invokeMethod<String>('image', bytes) ?? '';
+        if (text.trim().isNotEmpty) {
+          scan?.recognized++;
+          sources?.add('Image OCR');
+        }
+        return text.replaceAll(
+          RegExp(r'\bR\s+M(?=\s*\d)', caseSensitive: false),
+          'RM',
+        );
+      } on PlatformException {
+        scan?.failed++;
+        rethrow;
+      }
     }
     final text = utf8.decode(bytes, allowMalformed: true);
     return type == 'text/html' ? receiptHtml(text) : text;
@@ -227,6 +258,7 @@ Future<String> receiptBody(
       child,
       attachment: attachment,
       depth: depth + 1,
+      scan: scan,
       sources: sources,
     );
     if (text.trim().isNotEmpty) parts.add(text);
@@ -390,16 +422,20 @@ class _ReceiptState extends State<ReceiptScreen> {
         'maxResults': '10',
       });
       var skipped = 0;
+      var checked = 0;
+      final scan = ImageScan();
       for (final message in (page['messages'] as List? ?? []).take(10)) {
         if (!mounted) return;
         final id = message['id'] as String;
         final full = await _fetch('/$id', headers, {'format': 'full'});
+        checked++;
         Json? row;
         try {
           if (full['payload'] is! Json) continue;
           final sources = <String>{};
           final text = await receiptBody(
             full['payload'],
+            scan: scan,
             sources: sources,
             attachment: (key) => _fetch('/$id/attachments/$key', headers),
           );
@@ -428,6 +464,9 @@ class _ReceiptState extends State<ReceiptScreen> {
         }
       }
       notice = rows.isEmpty ? 'No supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR expenses with a valid date can be saved.';
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        notice += '\nMessages checked: $checked. ${scan.summary}';
+      }
       if (skipped > 0) notice += ' Some attachments could not be read.';
     } on TimeoutException {
       rows.clear();
