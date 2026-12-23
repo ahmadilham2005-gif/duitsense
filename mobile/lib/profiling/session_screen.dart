@@ -1,4 +1,4 @@
-import '../brand.dart';
+import '../glass.dart';
 
 import 'dart:async';
 
@@ -14,8 +14,9 @@ import 'profile.dart';
 enum _Page { loading, login, setup, home, error }
 
 class SessionScreen extends StatefulWidget {
-  const SessionScreen({super.key, this.service});
+  const SessionScreen({super.key, this.service, this.startup});
   final ApiService? service;
+  final Future<void>? startup;
   @override
   State<SessionScreen> createState() => _SessionScreenState();
 }
@@ -34,7 +35,32 @@ class _SessionScreenState extends State<SessionScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _start();
+  }
+
+  bool launching = true;
+  bool signingOut = false;
+  Future<void> _start() async {
+    final startup = widget.startup;
+    if (startup != null) {
+      // Run session restoration during the first logo cycle.
+      final intro =
+          WidgetsBinding
+              .instance
+              .platformDispatcher
+              .accessibilityFeatures
+              .disableAnimations
+          ? Future<void>.value()
+          : Future<void>.delayed(const Duration(milliseconds: 1150));
+      await startup;
+      if (!mounted) return;
+      unawaited(_load());
+      await intro;
+      if (mounted) setState(() => launching = false);
+    } else {
+      launching = false;
+      await _load();
+    }
   }
 
   @override
@@ -53,6 +79,7 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   Future<void> _load() async {
+    signingOut = false;
     show(_Page.loading);
     profile = null;
     alertOpens = 0;
@@ -106,6 +133,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   Future<void> _logout([String? message]) async {
     if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
+    signingOut = true;
     show(_Page.loading);
     profile = null;
     name = '';
@@ -150,71 +178,67 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => switch (page) {
-    _Page.loading => const Scaffold(
-      body: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Brand(size: 88),
-              SizedBox(height: 24),
-              CircularProgressIndicator(),
-            ],
+  Widget build(BuildContext context) => launching
+      ? const LoadingScreen()
+      : switch (page) {
+          _Page.loading => LoadingScreen(
+            label: signingOut ? 'Signing out' : 'Loading your account',
           ),
-        ),
-      ),
-    ),
-    _Page.login => LoginScreen(
-      notice: notice,
-      onLogin: (name, email, password) async {
-        await api.authenticate(name, email, password);
-        if (mounted) await _load();
-      },
-      onDemo: () {
-        name = 'Alex';
-        demo = true;
-        profile = sampleProfile();
-        show(_Page.home);
-      },
-    ),
-    _Page.setup => ProfileSetupScreen(
-      onSave: (data) async {
-        await api.saveCycle(data);
-        if (mounted) await _load();
-      },
-      onExpired: () => _logout('Please sign in again.'),
-      onLogout: _logout,
-    ),
-    _Page.home => DashboardScreen(
-      api: demo ? null : api,
-      data: profile!,
-      userId: userId,
-      alertOpens: alertOpens,
-      name: name,
-      onLogout: _logout,
-      onRefresh: demo ? null : _load,
-      onEdit: demo ? null : () => _edit(create: false),
-      onNew: demo ? null : () => _edit(create: true),
-    ),
-    _Page.error => Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(notice!, textAlign: TextAlign.center),
-                const SizedBox(height: 16),
-                FilledButton(onPressed: _load, child: const Text('Retry')),
-                TextButton(onPressed: _logout, child: const Text('Sign out')),
-              ],
+          _Page.login => LoginScreen(
+            notice: notice,
+            onLogin: (name, email, password) async {
+              await api.authenticate(name, email, password);
+              if (mounted) await _load();
+            },
+            onDemo: () {
+              name = 'Alex';
+              demo = true;
+              profile = sampleProfile();
+              show(_Page.home);
+            },
+          ),
+          _Page.setup => ProfileSetupScreen(
+            onSave: (data) async {
+              await api.saveCycle(data);
+              if (mounted) await _load();
+            },
+            onExpired: () => _logout('Please sign in again.'),
+            onLogout: _logout,
+          ),
+          _Page.home => DashboardScreen(
+            api: demo ? null : api,
+            data: profile!,
+            userId: userId,
+            alertOpens: alertOpens,
+            name: name,
+            onLogout: _logout,
+            onRefresh: demo ? null : _load,
+            onEdit: demo ? null : () => _edit(create: false),
+            onNew: demo ? null : () => _edit(create: true),
+          ),
+          _Page.error => Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(notice!, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _load,
+                        child: const Text('Retry'),
+                      ),
+                      TextButton(
+                        onPressed: _logout,
+                        child: const Text('Sign out'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    ),
-  };
+        };
 }

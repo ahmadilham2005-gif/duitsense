@@ -5,12 +5,12 @@ import 'profiling/session_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await PushService.init();
-  runApp(const DuitSenseApp());
+  runApp(DuitSenseApp(startup: PushService.init()));
 }
 
 class DuitSenseApp extends StatelessWidget {
-  const DuitSenseApp({super.key});
+  const DuitSenseApp({super.key, this.startup});
+  final Future<void>? startup;
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +19,7 @@ class DuitSenseApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
-      home: const SessionScreen(),
+      home: SessionScreen(startup: startup),
     );
   }
 

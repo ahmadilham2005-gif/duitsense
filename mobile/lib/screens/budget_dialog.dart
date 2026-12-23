@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
+
 import '../profiling/api_service.dart';
 import '../profiling/profile.dart';
 
@@ -175,13 +177,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
           ),
           FilledButton(
             onPressed: saving ? null : save,
-            child: Text(
-              saving
-                  ? 'Saving…'
-                  : payment != null
-                  ? 'Mark paid'
-                  : 'Save',
-            ),
+            child: saving
+                ? const Orbit(label: 'Saving')
+                : Text(payment != null ? 'Mark paid' : 'Save'),
           ),
         ],
       ),
