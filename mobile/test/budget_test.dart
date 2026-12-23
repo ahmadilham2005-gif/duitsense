@@ -30,6 +30,36 @@ class Recorder extends ApiService {
 
 void main() {
   testWidgets(
+    'receipt review opens without signing in or saving automatically',
+    (tester) async {
+      final api = Recorder();
+      addTearDown(api.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DashboardScreen(
+            api: api,
+            userId: 42,
+            data: sampleProfile(),
+            name: 'Test',
+            onLogout: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Expenses'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review email receipts'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review receipts'), findsOneWidget);
+      expect(find.text('Connect test Gmail'), findsOneWidget);
+      expect(api.calls.where((call) => call.containsKey('path')), isEmpty);
+    },
+    variant: TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+  testWidgets(
     'signed-in dashboard checks alerts and shows dated history in MYT',
     (tester) async {
       final api = Recorder();
@@ -77,7 +107,7 @@ void main() {
     );
     await tester.tap(find.text('Expenses'));
     await tester.pumpAndSettle();
-    expect(find.text('Review email receipts'), findsNothing);
+    expect(find.text('Review email receipts'), findsOneWidget);
     await tester.tap(find.text('Add expense'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

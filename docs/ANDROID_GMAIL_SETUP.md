@@ -1,6 +1,6 @@
 # Gmail receipt review on Android
 
-Optional, on demand, independent of DuitSense login and push notifications. No new package or migration. Use the existing google_sign_in 7.2.0, HTTP, crypto and HTML dependencies. Keep the existing iOS callback setup. Database owners should verify migration 004_import.sql on a disposable local database.
+Optional, on demand, independent of DuitSense login and push notifications. The Android build bundles ML Kit Latin text recognition 16.0.1. No new database migration is needed. Use the existing google_sign_in 7.2.0, HTTP, crypto and HTML dependencies. Keep the existing iOS callback setup. Database owners should verify migration 004_import.sql on a disposable local database.
 
 ## Configure a test build
 
@@ -19,7 +19,18 @@ For USB use adb reverse tcp:8000 tcp:8000 and replace 10.0.2.2 with 127.0.0.1. R
 
 ## Review and privacy
 
-Open Expenses → Review email receipts → Connect test Gmail. Confirm the selected inbox and consent. This is a search over the last 30 days, not continuous sync. Android supports plain text, HTML and nested MIME, up to 2 MB per decoded part. No Android PDF or OCR. Provider formats are unverified. Check the merchant, date, category and amount. Correct supported fields, then confirm. Skip bills already entered separately. Date must fall in the active cycle through today in Malaysia. After saving, reopen to scan again or disconnect.
+Open **Expenses → Review email receipts → Connect test Gmail**. Confirm the dedicated inbox, approve read-only access and select **Check receipts**. A manual scan checks up to ten matching messages from the last 30 days. It does not continuously sync.
+
+| Input | Android handling |
+|---|---|
+| Plain text and HTML | Reads nested MIME parts, selecting one alternative to avoid counting the same amount twice. |
+| PDF | Reads up to five pages. Android API 35+ uses embedded text when it contains a supported currency amount. Other pages and older devices use on-device OCR. |
+| JPEG and WebP | Uses bundled on-device OCR. Live recognition still needs confirmation. |
+| PNG | Skips standalone PNG attachments. Eligible text and PDF parts in the same message can still be read. |
+
+Each decoded part is limited to 2,000,000 bytes. The reader skips oversized parts and rejects PDFs over five pages. An unreadable attachment can prevent a message from appearing. A payment in a PNG alone will not produce a preview.
+
+Check the merchant, amount, date and category. Only eligible single-amount MYR expenses can be saved. Tap **Edit details** to correct the amount, date or category, then **Review changes**. Confirm the expense only once. The date must fall in the active cycle through today in Malaysia. Skip bills already entered separately. Reopen the screen to scan again or disconnect. See the [verification report](ANDROID_GMAIL_TEST_REPORT.md) for examples and pending device checks.
 
 Only the cycle, date, amount, category and SHA-256 fingerprint of the Google account ID and message ID go to the authenticated budget endpoint. The database labels the expense GMAIL. Replaying the same message for the same user is blocked, but different email copies or manual entries may describe the same purchase. No email body, token or merchant preview is submitted. Leaving the screen clears previews. Disconnect revokes Google access and leaves saved expenses intact. Google Account permissions can also revoke access.
 
