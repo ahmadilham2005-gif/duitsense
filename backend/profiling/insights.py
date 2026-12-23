@@ -41,6 +41,7 @@ def summarize(cycle, expenses, bills, today: date):
     history_start = max(start, today - 30 * DAY)
     daily, categories, history_categories = Counter(), Counter(), Counter()
     weekend = 0
+    paid_today = 0
     for row in expenses:
         day = row["expense_date"]
         if not start <= day < payday or day > today:
@@ -48,6 +49,8 @@ def summarize(cycle, expenses, bills, today: date):
         amount = cents(row["amount"])
         name = row["category"] or "Other"
         daily[day] += amount
+        if day == today and row.get("source") == "BILL":
+            paid_today += amount
         categories[name] += amount
         if history_start <= day < today:
             history_categories[name.lower()] += amount
@@ -64,6 +67,8 @@ def summarize(cycle, expenses, bills, today: date):
     upcoming = sum(b["amount_cents"] for b in bills)
     factor = 100 - int(cycle["buffer_pct"])
     spendable = max(0, balance - savings - upcoming) * factor // 100
+    limit = spendable // remaining if remaining else 0
+    non_bill = daily[today] - paid_today
     # Use a fixed opening plan for classification. Today's limit changes with spending.
     plan = max(0, opening - savings) * factor / (100 * (payday - start).days)
     profile = classify(history, plan, history_categories, weekend)
@@ -85,7 +90,11 @@ def summarize(cycle, expenses, bills, today: date):
         ],
         "spent_today_cents": daily[today],
         "spendable_cents": spendable,
-        "safe_daily_limit_cents": spendable // remaining if remaining else 0,
+        "safe_daily_limit_cents": limit,
+        "before_buffer_cents": balance - savings - upcoming,
+        "shortfall": balance < savings + upcoming,
+        "non_bill_today_cents": non_bill,
+        "remaining_today_cents": limit - non_bill,
         "upcoming_bills": bills,
         "forecast_inputs": inputs,
     }

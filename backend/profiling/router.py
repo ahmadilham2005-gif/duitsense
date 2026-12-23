@@ -4,13 +4,13 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated
 
+from auth.database import get_connection
+from auth.security import get_current_user_id
+from budget.schedule import schedule
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-from auth.database import get_connection
-from auth.security import get_current_user_id
 
 from .insights import cents, forecast_if_available, summarize
 
@@ -32,7 +32,7 @@ class PayCycleRequest(BaseModel):
     income_amount: Money
     opening_balance: Money
     protected_savings: Money = Decimal(0)
-    buffer_pct: int = Field(ge=0, le=50, default=10)
+    buffer_pct: int = Field(ge=0, le=50, default=5)
     start_date: date
     next_payday: date
 
@@ -94,6 +94,7 @@ def create_pay_cycle(body: PayCycleRequest, user_id: User):
         )
         cycle = cur.fetchone()
         cur.execute("DELETE FROM user_profile WHERE user_id = %s", (user_id,))
+        schedule(cur, user_id, cycle["next_payday"])
         return public_cycle(cycle)
 
 
@@ -122,6 +123,7 @@ def edit_pay_cycle(cycle_id: int, body: PayCycleRequest, user_id: User):
         )
         cycle = cur.fetchone()
         cur.execute("DELETE FROM user_profile WHERE user_id = %s", (user_id,))
+        schedule(cur, user_id, cycle["next_payday"])
         return public_cycle(cycle)
 
 
@@ -136,23 +138,24 @@ def dashboard(cur, user_id, cycle):
     if not cycle["start_date"] <= today < cycle["next_payday"]:
         raise HTTPException(409, "Start a new pay cycle to see insights.")
     cur.execute(
-        """SELECT e.expense_date, c.name AS category, sum(e.amount) AS amount
+        """SELECT e.expense_date,e.source, c.name AS category, sum(e.amount) AS amount
            FROM expense e LEFT JOIN category c ON c.category_id = e.category_id
                AND (c.user_id IS NULL OR c.user_id = e.user_id)
            WHERE e.user_id = %s AND e.cycle_id = %s AND e.expense_date BETWEEN %s AND %s
-           GROUP BY e.expense_date, c.name ORDER BY e.expense_date, c.name""",
+           GROUP BY e.expense_date,e.source, c.name ORDER BY e.expense_date, c.name""",
         (user_id, cycle["cycle_id"], cycle["start_date"], today),
     )
     expenses = cur.fetchall()
     cur.execute(
-        """SELECT b.name, p.due_date, p.amount FROM bill_payment p
+        """SELECT b.bill_id,b.name, p.due_date, p.amount FROM bill_payment p
            JOIN bill b ON b.bill_id = p.bill_id
            WHERE b.user_id = %s AND b.is_active = 'Y' AND p.status = 'UNPAID'
-             AND p.due_date >= %s AND p.due_date < %s ORDER BY p.due_date, b.name""",
-        (user_id, today, cycle["next_payday"]),
+             AND p.due_date < %s ORDER BY p.due_date, b.name""",
+        (user_id, cycle["next_payday"]),
     )
     bills = [
         {
+            "bill_id": b["bill_id"],
             "name": b["name"],
             "due_date": b["due_date"],
             "amount_cents": cents(b["amount"]),
@@ -165,6 +168,7 @@ def dashboard(cur, user_id, cycle):
 @router.get("/profile/forecast-inputs")
 def forecast_inputs(user_id: User):
     with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        lock_user(cur, user_id)
         return dashboard(cur, user_id, active_cycle(cur, user_id))["forecast_inputs"]
 
 

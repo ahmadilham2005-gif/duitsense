@@ -8,14 +8,13 @@ from uuid import uuid4
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import ValidationError
-
 from auth import router as auth
 from auth import security
+from fastapi.testclient import TestClient
 from main import app
 from profiling import router
 from profiling.insights import cents, classify, summarize
+from pydantic import ValidationError
 
 TODAY = date(2026, 12, 14)
 HERE = Path(__file__).parent
@@ -77,6 +76,21 @@ def test_centroid_order_and_cold_start():
         classify([14] * 7 + [24] * 3, 20, Counter(food=72), 50)["spending_type"]
         == "balanced"
     )
+
+
+def test_combined_api_routes():
+    paths = app.openapi()["paths"]
+    for method, path in [
+        ("post", "/api/v1/auth/login"),
+        ("post", "/api/v1/budget/expenses"),
+        ("get", "/api/v1/budget/limit"),
+        ("get", "/api/v1/insights"),
+        ("get", "/api/v1/profile/forecast-inputs"),
+        ("get", "/notifications/{user_id}"),
+        ("put", "/notifications/{user_id}/prefs"),
+        ("post", "/notifications/{user_id}/check"),
+    ]:
+        assert method in paths[path]
 
 
 def test_auth_required():
@@ -277,3 +291,114 @@ def test_history_covers_at_most_30_completed_days():
     assert report["forecast_inputs"]["daily_spending_cents"] == [1021] + [0] * 28 + [
         1021
     ]
+
+
+def test_budget(database):
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        assert api.get("budget/limit").status_code == 401
+        token = api.post(
+            "auth/register",
+            json={
+                "display_name": "A",
+                "email": "budget@example.org",
+                "password": "test-password",
+            },
+        ).json()["access_token"]
+        api.headers.update({"Authorization": f"Bearer {token}"})
+        cycle = api.post(
+            "profile/cycle",
+            json={
+                **BODY,
+                "opening_balance": 590,
+                "protected_savings": 100,
+                "buffer_pct": 5,
+                "next_payday": "2027-01-02",
+            },
+        ).json()
+        key = {"cycle_id": cycle["cycle_id"]}
+        bill = {**key, "amount": "50.00", "due_date": TODAY.isoformat(), "name": "Rent"}
+        bid = api.post("budget/bills", json=bill).json()["bill_id"]
+        report = api.get("budget/limit").json()
+        assert report["safe_daily_limit_cents"] == 2200
+        assert report["before_buffer_cents"] == 44000
+        url = f"budget/bills/{bid}/pay"
+        payment = {**key, "due_date": bill["due_date"]}
+        assert api.post(url, json=payment).status_code == 200
+        assert api.post(url, json=payment).status_code == 409
+        assert api.get("insights").json()["remaining_today_cents"] == 2200
+        assert (
+            api.post(
+                "budget/bills", json={**bill, "frequency": "WEEKLY", "amount": 10}
+            ).status_code
+            == 201
+        )
+        assert len(api.get("budget/bills").json()["bills"]) == 3
+        expense = {**key, "amount": "2.31", "category": "Food"}
+        for invalid in [
+            {"amount": 0},
+            {"amount": "1.234"},
+            {"expense_date": "2026-12-15"},
+        ]:
+            assert (
+                api.post("budget/expenses", json={**expense, **invalid}).status_code
+                == 422
+            )
+        assert api.post("budget/expenses", json=expense).status_code == 201
+        result = api.get("insights").json()
+        assert result["non_bill_today_cents"] == 231
+        inputs = api.get("profile/forecast-inputs").json()
+        assert inputs == result["forecast_inputs"]
+        assert inputs["current_balance_cents"] == 53769
+        assert inputs["upcoming_bills_cents"] == 3000
+
+        # Only yesterday's expense feeds the seven-day baseline. Today's
+        # payment and spending have already reduced the current balance.
+        assert result["forecast"] is None
+        yesterday = (TODAY - timedelta(days=1)).isoformat()
+        past = {**expense, "expense_date": yesterday, "amount": "7.00"}
+        assert api.post("budget/expenses", json=past).status_code == 201
+        forecast = api.get("insights").json()["forecast"]
+        assert forecast["daily_spend_cents"] == 100
+        assert forecast["projected_balance_cents"] == 53769 - 700 - 3000 - 19 * 100
+
+
+def test_month_end_recovers_after_february():
+    from budget.schedule import occurrences
+
+    assert list(occurrences(date(2027, 1, 31), "MONTHLY", date(2027, 3, 15))) == [
+        date(2027, 1, 31),
+        date(2027, 2, 28),
+        date(2027, 3, 31),
+    ]
+
+
+def test_research_and_setup(database, tmp_path):
+    from budget.samples import load
+
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "filename,source_type,merchant,date,amount,category,direction\n001.txt,synthetic,Cafe,2026-12-01,3.50,Food,expense\n"
+    )
+    receipt = tmp_path / "001.txt"
+    receipt.write_text("Cafe RM3.50")
+    assert next(load(tmp_path))[4] == Decimal("3.50")
+    receipt.write_text("customer@example.org")
+    with pytest.raises(ValueError):
+        list(load(tmp_path))
+    with database() as db:
+        schema = db.execute("select current_schema()").fetchone()[0]
+        for filename in ["setup.sql", "setup.sql", "samples.sql"]:
+            ddl = (HERE.parents[1] / "budget" / filename).read_text()
+            db.execute(
+                ddl.replace("public.", schema + ".")
+                .replace("budget_research", schema)
+                .replace(", anon, authenticated", "")
+                .replace("begin;", "")
+                .replace("commit;", "")
+            )
+        assert (
+            db.execute(
+                "select count(*) from category where name='Transfers'"
+            ).fetchone()[0]
+            == 1
+        )

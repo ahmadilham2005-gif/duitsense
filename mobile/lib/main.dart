@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-
+import 'push_service.dart';
 import 'profiling/session_screen.dart';
 
-void main() => runApp(const DuitSenseApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await PushService.init();
+  runApp(const DuitSenseApp());
+}
 
 class DuitSenseApp extends StatelessWidget {
   const DuitSenseApp({super.key});

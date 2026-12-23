@@ -227,3 +227,10 @@ __marimo__/
 firebase-key.json
 backend/firebase-key.json
 google-services.json
+# Private receipt research and OAuth credentials
+receipts/
+receipt_samples/
+labels.csv
+client_secret*.json
+token.json
+google-services.json
