@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
@@ -18,6 +18,17 @@ class NotificationPrefsUpdate(BaseModel):
     anomaly: bool = True
     quiet_start: Optional[str] = None  # e.g. "23:00"
     quiet_end: Optional[str] = None    # e.g. "07:00"
+
+
+def _is_in_quiet_hours(now_time: time, start: Optional[time], end: Optional[time]) -> bool:
+    """Return True if now_time falls inside [start, end], handling overnight spans."""
+    if not start or not end:
+        return False
+    if start <= end:
+        # Same-day window, e.g., 13:00 to 15:00
+        return start <= now_time <= end
+    # Overnight window, e.g., 23:00 to 07:00
+    return now_time >= start or now_time <= end
 
 
 @router.get("/{user_id}")
@@ -70,7 +81,10 @@ def update_preferences(user_id: UUID, prefs: NotificationPrefsUpdate):
                 RETURNING id
                 """,
                 (
-                    str(prefs_json).replace("'", '"').replace("True", "true").replace("False", "false"),
+                    str(prefs_json)
+                    .replace("'", '"')
+                    .replace("True", "true")
+                    .replace("False", "false"),
                     prefs.quiet_start,
                     prefs.quiet_end,
                     user_id,
@@ -88,17 +102,22 @@ def check_and_generate_alerts(user_id: UUID):
     """
     Core Smart Notification engine:
     Checks daily limit, upcoming bills, forecast shortfall, and spending anomalies.
-    Skips alert types disabled by the user or already sent today (anti-spam).
+    - Respects user preferences (notif_prefs)
+    - Skips duplicate alert types already sent today (anti-spam)
+    - Suppresses non-urgent ('info') alerts during quiet hours
+    - Adapts alert tone using K-Means spending_type (saver / balanced / impulsive)
     """
     today = date.today()
+    now_local = datetime.now().time()
     alerts_to_create = []
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # 1. Fetch user profile & preferences
+            # 1. Fetch user profile, preferences, quiet hours & spending_type
             cur.execute(
                 """
-                SELECT current_balance, protected_savings, next_payday, notif_prefs
+                SELECT current_balance, protected_savings, next_payday,
+                       notif_prefs, quiet_start, quiet_end, spending_type
                 FROM profiles
                 WHERE id = %s
                 """,
@@ -108,8 +127,19 @@ def check_and_generate_alerts(user_id: UUID):
             if not profile:
                 raise HTTPException(status_code=404, detail="User profile not found")
 
-            current_balance, protected_savings, next_payday, notif_prefs = profile
+            (
+                current_balance,
+                protected_savings,
+                next_payday,
+                notif_prefs,
+                quiet_start,
+                quiet_end,
+                spending_type,
+            ) = profile
+
             prefs = notif_prefs or {"limit": True, "bills": True, "forecast": True, "anomaly": True}
+            in_quiet_hours = _is_in_quiet_hours(now_local, quiet_start, quiet_end)
+            persona = (spending_type or "balanced").lower()
 
             # 2. Check which alert types were already sent today (anti-spam)
             cur.execute(
@@ -121,10 +151,13 @@ def check_and_generate_alerts(user_id: UUID):
             )
             sent_today = {row[0] for row in cur.fetchall()}
 
-            # 3. Rule 1: Daily Spending Limit Alert
+            # 3. Rule 1: Daily Spending Limit Alert (personalized by spending_type)
             if prefs.get("limit", True) and "limit" not in sent_today and next_payday:
                 days_left = max((next_payday - today).days, 1)
-                spendable = max((current_balance or Decimal(0)) - (protected_savings or Decimal(0)), Decimal(0))
+                spendable = max(
+                    (current_balance or Decimal(0)) - (protected_savings or Decimal(0)),
+                    Decimal(0),
+                )
                 safe_daily_limit = spendable / days_left
 
                 cur.execute(
@@ -137,21 +170,35 @@ def check_and_generate_alerts(user_id: UUID):
                 spent_today = cur.fetchone()[0]
 
                 if safe_daily_limit > 0 and spent_today >= safe_daily_limit:
-                    alerts_to_create.append(
-                        (
-                            "limit",
-                            "urgent",
-                            f"You have spent RM{spent_today:.2f} today, exceeding your safe daily limit of RM{safe_daily_limit:.2f}.",
+                    if persona == "impulsive":
+                        msg = (
+                            f"Stop and review: you've spent RM{spent_today:.2f} today, passing your "
+                            f"RM{safe_daily_limit:.2f} limit. Try pausing non-essential spending until tomorrow."
                         )
-                    )
+                    elif persona == "saver":
+                        msg = (
+                            f"Gentle reminder: today's spending (RM{spent_today:.2f}) went slightly past "
+                            f"your RM{safe_daily_limit:.2f} daily target, though your protected savings are safe."
+                        )
+                    else:
+                        msg = (
+                            f"You have spent RM{spent_today:.2f} today, exceeding your safe daily limit "
+                            f"of RM{safe_daily_limit:.2f}."
+                        )
+                    alerts_to_create.append(("limit", "urgent", msg))
+
                 elif safe_daily_limit > 0 and spent_today >= safe_daily_limit * Decimal("0.8"):
-                    alerts_to_create.append(
-                        (
-                            "limit",
-                            "info",
-                            f"Heads up: you've used RM{spent_today:.2f} of your RM{safe_daily_limit:.2f} safe daily limit today.",
+                    if persona == "impulsive":
+                        msg = (
+                            f"Heads up: you've hit 80%+ of your daily budget (RM{spent_today:.2f} / "
+                            f"RM{safe_daily_limit:.2f}). Hold off on extras today!"
                         )
-                    )
+                    else:
+                        msg = (
+                            f"Heads up: you've used RM{spent_today:.2f} of your "
+                            f"RM{safe_daily_limit:.2f} safe daily limit today."
+                        )
+                    alerts_to_create.append(("limit", "info", msg))
 
             # 4. Rule 2: Upcoming Bills Due Within 3 Days
             if prefs.get("bills", True) and "bill" not in sent_today:
@@ -178,7 +225,7 @@ def check_and_generate_alerts(user_id: UUID):
                         )
                     )
 
-            # 5. Rule 3: Forecast Shortfall Alert (from Ammar's forecasts table)
+            # 5. Rule 3: Forecast Shortfall Alert (personalized by spending_type)
             if prefs.get("forecast", True) and "forecast" not in sent_today:
                 cur.execute(
                     """
@@ -192,13 +239,22 @@ def check_and_generate_alerts(user_id: UUID):
                 forecast = cur.fetchone()
                 if forecast and forecast[0] is False:
                     proj = forecast[1] or Decimal(0)
-                    alerts_to_create.append(
-                        (
-                            "forecast",
-                            "urgent",
-                            f"Forecast warning: at your current pace, your balance may run short before payday (projected: RM{proj:.2f}).",
+                    if persona == "impulsive":
+                        msg = (
+                            f"Forecast warning: at your current pace, you're projected to run short "
+                            f"before payday (RM{proj:.2f}). Cut back on wants this week to stay on track."
                         )
-                    )
+                    elif persona == "saver":
+                        msg = (
+                            f"Forecast note: your balance is projected at RM{proj:.2f} by payday. "
+                            f"A small tweak now will keep your usual savings streak intact."
+                        )
+                    else:
+                        msg = (
+                            f"Forecast warning: at your current pace, your balance may run short "
+                            f"before payday (projected: RM{proj:.2f})."
+                        )
+                    alerts_to_create.append(("forecast", "urgent", msg))
 
             # 6. Rule 4: Anomaly Detection (single expense > 2.5x user's average)
             if prefs.get("anomaly", True) and "anomaly" not in sent_today:
@@ -235,9 +291,16 @@ def check_and_generate_alerts(user_id: UUID):
                             )
                         )
 
-            # 7. Save generated alerts into the notifications table
+            # 7. Quiet Hours filter: skip 'info' alerts during quiet hours, allow 'urgent'
+            final_alerts = [
+                (n_type, priority, message)
+                for n_type, priority, message in alerts_to_create
+                if not (in_quiet_hours and priority == "info")
+            ]
+
+            # 8. Save generated alerts into the notifications table
             created = []
-            for n_type, priority, message in alerts_to_create:
+            for n_type, priority, message in final_alerts:
                 cur.execute(
                     """
                     INSERT INTO notifications (user_id, type, priority, message, sent_at)
@@ -258,4 +321,9 @@ def check_and_generate_alerts(user_id: UUID):
                 )
         conn.commit()
 
-    return {"created_count": len(created), "notifications": created}
+    return {
+        "in_quiet_hours": in_quiet_hours,
+        "spending_type": persona,
+        "created_count": len(created),
+        "notifications": created,
+    }
