@@ -18,7 +18,15 @@ import UIKit
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "clientId":
-        result(Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String)
+        let info = Bundle.main.infoDictionary ?? [:]
+        let types = info["CFBundleURLTypes"] as? [[String: Any]] ?? []
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        guard let id = info["GIDClientID"] as? String,
+              schemes.contains(id.split(separator: ".").reversed().joined(separator: ".")) else {
+          result(nil)
+          return
+        }
+        result(id)
       case "pdf":
         guard let input = call.arguments as? FlutterStandardTypedData,
               input.data.count <= 2_000_000 else { result(nil); return }

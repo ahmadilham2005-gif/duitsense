@@ -32,16 +32,16 @@ router = APIRouter(
 )
 
 
-def send_push_notification(fcm_token: Optional[str], user_id: int):
+def send_push_notification(fcm_token: Optional[str], user_id: int) -> str:
     """Send a push notification via Firebase Cloud Messaging."""
     if not fcm_token:
-        return
+        return "no_device"
     try:
         with _firebase_lock:
             if not firebase_admin._apps:
                 key = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "firebase-key.json")
                 if not os.path.isfile(key):
-                    return
+                    return "not_configured"
                 firebase_admin.initialize_app(credentials.Certificate(key))
         message = messaging.Message(
             notification=messaging.Notification(
@@ -51,8 +51,17 @@ def send_push_notification(fcm_token: Optional[str], user_id: int):
             token=fcm_token,
         )
         messaging.send(message)
+        return "accepted_by_fcm"
+    except messaging.UnregisteredError:
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE notification_preferences SET fcm_token=NULL WHERE user_id=%s AND fcm_token=%s",
+                (user_id, fcm_token),
+            )
+        return "unregistered"
     except Exception:
         logging.warning("Firebase delivery failed")
+        return "failed"
 
 
 def _is_in_quiet_hours(
@@ -354,11 +363,13 @@ def check_and_generate_alerts(user_id: int):
         conn.commit()
 
     # 12. Send FCM push notifications only after DB commit succeeds
+    push_status = "quiet_hours" if in_quiet_hours else "no_new_alerts"
     if created and not in_quiet_hours:
-        send_push_notification(fcm_token, user_id)
+        push_status = send_push_notification(fcm_token, user_id)
 
     return {
         "in_quiet_hours": in_quiet_hours,
+        "push_status": push_status,
         "spending_type": persona,
         "created_count": len(created),
         "notifications": created,

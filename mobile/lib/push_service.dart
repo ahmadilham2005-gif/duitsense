@@ -56,12 +56,29 @@ class PushService {
       _refresh = messaging.onRegistered.listen((token) async {
         if (generation != _generation) return;
         try {
-          await sendToken(token);
+          for (var attempt = 0; attempt < 3; attempt++) {
+            if (generation != _generation) return;
+            try {
+              await sendToken(token);
+              break;
+            } catch (_) {
+              if (attempt == 2) rethrow;
+              await Future<void>.delayed(Duration(seconds: 1 << attempt));
+            }
+          }
         } catch (_) {
           debugPrint('Device registration failed.');
         }
       });
-      await messaging.register();
+      // iOS may still be waiting for Apple when the permission sheet closes.
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        for (var attempt = 0; attempt < 12; attempt++) {
+          if (generation != _generation) return;
+          if (await messaging.getAPNSToken() != null) break;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+      if (generation == _generation) await messaging.register();
     } catch (_) {
       debugPrint('Push unavailable on this device.');
     }

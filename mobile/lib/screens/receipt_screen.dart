@@ -120,6 +120,17 @@ class _ReceiptState extends State<ReceiptScreen> {
           headers: headers,
         )
         .timeout(const Duration(seconds: 15));
+    if (r.statusCode == 401) {
+      await GoogleSignIn.instance.signOut();
+      throw const ApiError(
+        'Gmail access expired or was revoked. Reconnect to continue.',
+      );
+    }
+    if (r.statusCode == 403) {
+      throw const ApiError(
+        'Gmail access blocked. Check the test user, Gmail API and read-only consent.',
+      );
+    }
     if (r.statusCode != 200) {
       throw const ApiError(
         'Mailbox unavailable. Check your Gmail access and reconnect.',
@@ -183,7 +194,31 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       final google = GoogleSignIn.instance;
       await (_initialization ??= google.initialize(clientId: clientId));
-      final user = await google.authenticate(scopeHint: _scopes);
+      final user = await google.authenticate();
+      if (!mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Confirm test inbox'),
+          content: Text(
+            'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Check receipts'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) {
+        await google.signOut();
+        throw const ApiError('Mailbox check cancelled.');
+      }
       final headers = await user.authorizationClient.authorizationHeaders(
         _scopes,
         promptIfNecessary: true,
@@ -208,6 +243,10 @@ class _ReceiptState extends State<ReceiptScreen> {
         }
       }
       notice = rows.isEmpty ? 'No supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR expenses with an ISO date can be saved.';
+    } on GoogleSignInException catch (e) {
+      rows.clear();
+      notice =
+          'Google sign-in could not finish (${e.code.name}). Check the invited test account and try again.';
     } on ApiError catch (e) {
       rows.clear();
       notice = e.message;

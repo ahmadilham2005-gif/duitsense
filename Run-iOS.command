@@ -14,7 +14,7 @@ devices=[d for k,v in json.load(sys.stdin)["devices"].items() if ".iOS-" in k fo
 if not devices: sys.exit("Create an iPhone in Xcode > Devices and Simulators.")
 print(next((d for d in devices if d["state"]=="Booted"),devices[-1])["udid"])')
   xcrun simctl bootstatus "$device" -b
-  open -a Simulator || echo 'Open Simulator from Xcode > Open Developer Tool.'
+  open -a DeviceHub || open -a Simulator || echo 'Open Device Hub from Xcode > Open Developer Tool.'
 fi
 tmp=$(mktemp -d /tmp/duitsense.XXXXXXXX)
 cleanup() {
