@@ -239,3 +239,9 @@ token.json
 google-services.json
 GoogleService-Info.plist
 mobile/ios/Flutter/DuitSense.local.xcconfig
+
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+service-account*.json
+mobile/android/.kotlin/

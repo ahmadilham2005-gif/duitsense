@@ -77,6 +77,7 @@ void main() {
     );
     await tester.tap(find.text('Expenses'));
     await tester.pumpAndSettle();
+    expect(find.text('Review email receipts'), findsNothing);
     await tester.tap(find.text('Add expense'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

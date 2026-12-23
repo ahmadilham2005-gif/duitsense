@@ -1,5 +1,58 @@
 # DuitSense
 
+## Version 1.0.2+3 · Android repair
+
+DuitSense targets Android and iOS. The API client trims trailing slashes and rejects base URLs with user info, a query or a fragment. Android now skips the Google Services plugin when its local configuration is absent. It uses the DuitSense label, disables Android app backup, and denies cleartext traffic in release. The offline error screen scrolls within the safe area so Retry and Sign out stay accessible in short landscape windows.
+
+Android alerts have a high-importance channel, a monochrome icon and a teal accent. A matching foreground message offers **View** without showing financial details. The app checks the recipient before opening Alerts and cancels foreground listening on sign-out. Background delivery uses the notification payload from the server. Device settings control sound and visibility.
+
+### Run Android
+
+Use Flutter 3.50.4 with Dart 3.14.4, JDK 21 (Java and Kotlin target 17), Android SDK platforms 34, 35 and 36, build tools 36.0.0, platform tools and NDK 28.2.13676358. The Flutter defaults here target API 36 and support API 24 and later. Keep the included Gradle 9.5.0 wrapper settings, AGP 9.3.1 and Kotlin 2.4.20. Install the components in Android Studio and review SDK licences with `flutter doctor --android-licenses`.
+
+Start the [local PostgreSQL and FastAPI setup](#start-the-api-for-real-accounts) below using a fresh disposable database. Keep the server on loopback. In Device Manager create and boot an API 36 virtual phone. Choose an image with Google Play services for Firebase. For a USB phone, enable USB debugging, authorize your computer and select its ID from `adb devices`. Run these commands from the repository root, choosing one target.
+
+```sh
+cd mobile
+flutter doctor -v
+flutter clean
+flutter pub get
+flutter devices
+flutter run -d "$EMULATOR_ID" --dart-define=DUITSENSE_API_URL=http://10.0.2.2:8000/api/v1
+# USB phone
+adb -s "$PHONE_ID" reverse tcp:8000 tcp:8000
+flutter run -d "$PHONE_ID" --dart-define=DUITSENSE_API_URL=http://127.0.0.1:8000/api/v1
+```
+
+### Optional Android push
+
+Register `com.example.duitsense` in the same Firebase project as the server. Put the private client configuration in `mobile/android/app/google-services.json`. Rebuild with `--dart-define=DUITSENSE_PUSH=true` in addition to the API URL. Configure `FIREBASE_KEY_PATH` only on the server and schedule `python -m notifications.run_checks` from backend. On Android 13+ grant notification permission after sign-in and cycle setup. If denied, check Alerts in the app and re-enable notifications in Android Settings before signing in again.
+
+Verify a Firebase console message independently from a backend-generated alert. For the latter check device registration, Alerts history and tap routing for the signed-in account. Test background, locked, terminated and offline states, permission denial, refresh, restart, logout and account switching. Keep service credentials and signing files outside Git.
+
+### Builds and checks
+
+From mobile, set DUITSENSE_API_URL to your approved HTTPS endpoint ending in /api/v1 with no trailing slash. Release currently uses the existing debug signing key. Configure a private upload key before Play distribution.
+
+```sh
+flutter analyze
+flutter test
+flutter build apk --debug
+flutter build apk --release --dart-define="DUITSENSE_API_URL=${DUITSENSE_API_URL:?Set the HTTPS API base first}"
+flutter build appbundle --release --dart-define="DUITSENSE_API_URL=${DUITSENSE_API_URL:?Set the HTTPS API base first}"
+```
+
+Run the PostgreSQL tests below with PROFILE_TEST_DATABASE_URL pointing only to a disposable local database. Run `python -m pytest -q` from backend for the full suite.
+
+### Verification on 23 December 2026
+
+- **PASS** Android toolchain in Flutter Doctor, Flutter analysis and 17 Flutter tests. The unrelated desktop, Chrome and network checks in Doctor were not all green.
+- **PASS** Blank PostgreSQL 16.2 installation, FastAPI health and local registration/login checks. Both the profiling and full backend runs passed 28 tests each with no skips. They cover the same cases. Firebase delivery was stubbed.
+- **PASS** With RM590 opening, RM100 protected, 19 days and 5% buffer, the limit endpoint, insights, notification evaluator and SQL view agreed on RM22.00 with RM50 rent due, RM22.00 after payment and RM21.90 after RM2 food. An Android-themed Flutter Home widget rendered the three captured insights responses. This was a host widget test.
+- **PASS** Synthetic receipt redaction, legacy CSV dry run and offline budget sample validation. **NOT IMPLEMENTED** Android mailbox import and expense edit/delete routes. Gmail review remains iOS-only. Shared parser tests cover synthetic bank, wallet and shop messages, HTML, credits and ambiguous totals. Backend tests cover reviewed receipt submission and duplicate rejection. Research samples never enter the ledger.
+- **BLOCKED** Debug APK and Android end-to-end checks. The API 36 x86_64 emulator appeared in ADB, but Maven access was blocked during compilation. Offline Gradle lacked kotlinx-coroutines-android 1.9.0 and okio-jvm 3.9.1. No APK was installed. Some plugins still warn about deprecated Kotlin Gradle integration.
+- **BLOCKED** Release APK and AAB await an approved HTTPS API base. Live push requires Firebase configuration and a device. **NOT TESTED** Physical phone, production signing, native iOS rerun and the full device matrix. Previous iOS results follow.
+
 ## Version 1.0.1+2 · iOS and backend
 
 Verified with Flutter 3.50.3, Dart 3.14.3, Xcode 27.3, iOS 27.3 Simulator, Python 3.12 and disposable PostgreSQL 17.12. Flutter analysis, 9 Flutter tests, 23 backend tests, the simulator build and unsigned release build passed.

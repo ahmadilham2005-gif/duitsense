@@ -65,9 +65,19 @@ class _SessionScreenState extends State<SessionScreen> {
         show(_Page.home);
         final uid = userId;
         if (mounted && uid != null) {
+          void openAlerts() {
+            if (mounted && userId == uid) setState(() => alertOpens++);
+          }
+
           unawaited(
-            push.registerForUser(api, uid, () {
-              if (mounted && userId == uid) setState(() => alertOpens++);
+            push.registerForUser(api, uid, openAlerts, () {
+              if (!mounted || userId != uid || page != _Page.home) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('New DuitSense alert'),
+                  action: SnackBarAction(label: 'View', onPressed: openAlerts),
+                ),
+              );
             }),
           );
         }
@@ -93,6 +103,7 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   Future<void> _logout([String? message]) async {
+    if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
     show(_Page.loading);
     profile = null;
     name = '';
@@ -174,17 +185,19 @@ class _SessionScreenState extends State<SessionScreen> {
       onNew: demo ? null : () => _edit(create: true),
     ),
     _Page.error => Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(notice!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _load, child: const Text('Retry')),
-              TextButton(onPressed: _logout, child: const Text('Sign out')),
-            ],
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(notice!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton(onPressed: _load, child: const Text('Retry')),
+                TextButton(onPressed: _logout, child: const Text('Sign out')),
+              ],
+            ),
           ),
         ),
       ),

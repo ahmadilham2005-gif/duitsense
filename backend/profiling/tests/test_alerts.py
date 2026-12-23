@@ -80,7 +80,7 @@ def account(client, name, opening=590, savings=100, days=19, buffer=5):
     return registration["user_id"], cycle["cycle_id"]
 
 
-def test_budget_and_alerts(database):
+def test_budget_and_alerts(database, monkeypatch):
     with TestClient(app) as client:
         uid, cycle = account(client, "budget")
         alerts = f"/api/v1/notifications/{uid}"
@@ -89,6 +89,29 @@ def test_budget_and_alerts(database):
         bid = client.post(bills, json={**due, "name": "Rent", "amount": 50}).json()[
             "bill_id"
         ]
+        evaluated = []
+        original = service.candidates
+
+        def capture(cur, user, plan, prefs):
+            evaluated.append((user, plan["as_of"], plan["safe_daily_limit_cents"]))
+            return original(cur, user, plan, prefs)
+
+        monkeypatch.setattr(service, "candidates", capture)
+
+        def verify_limit(expected):
+            for route in ("/api/v1/budget/limit", "/api/v1/insights"):
+                data = client.get(route).json()
+                assert data["safe_daily_limit_cents"] == expected
+            with database() as db:
+                assert db.execute(
+                    "SELECT calc_date, safe_daily_limit * 100 FROM v_safe_daily_limit "
+                    "WHERE user_id=%s AND cycle_id=%s", (uid, cycle)
+                ).fetchone() == (TODAY, expected)
+            evaluated.clear()
+            result = client.post(alerts + "/check").json()
+            assert evaluated == [(uid, TODAY, expected)]
+            return result
+
         with database() as db:
             db.execute(
                 "UPDATE bill_payment SET due_date=%s", (TODAY - timedelta(days=1),)
@@ -101,16 +124,16 @@ def test_budget_and_alerts(database):
             )
             db.execute("UPDATE bill_payment SET due_date=%s", (TODAY,))
         assert (
-            client.post(alerts + "/check").json()["notifications"][0]["type"] == "bill"
+            verify_limit(2200)["notifications"][0]["type"] == "bill"
         )
         assert client.post(f"{bills}/{bid}/pay", json=due).status_code == 200
-        assert client.post(alerts + "/check").json()["created_count"] == 0
+        assert verify_limit(2200)["created_count"] == 0
         client.post(
             "/api/v1/budget/expenses",
             json={"cycle_id": cycle, "amount": 2, "category": "Food"},
         )
         assert client.get("/api/v1/insights").json()["safe_daily_limit_cents"] == 2190
-        assert client.post(alerts + "/check").json()["created_count"] == 0
+        assert verify_limit(2190)["created_count"] == 0
         assert len(client.get(alerts).json()) == 1
         uid, _ = account(client, "rounding", 2, 0, 3, 0)
         with database() as db:
@@ -191,7 +214,36 @@ def test_threshold_and_duplicate_checks(database):
         ).is_success
         assert client.post(alerts + "/check").json()["created_count"] == 0
         client.put(alerts + "/prefs", json={"quiet_start": None, "quiet_end": None})
+        assert client.put(alerts + "/prefs", json={"limit": False}).is_success
+        assert client.post(alerts + "/check").json()["created_count"] == 0
+        assert client.put(alerts + "/prefs", json={"limit": True}).is_success
         with ThreadPoolExecutor(max_workers=2) as pool:
             checks = list(pool.map(service.generate_alerts, [uid, uid]))
         assert sum(c["created_count"] for c in checks) == 1
         assert "RM10.00" in client.get(alerts).json()[0]["message"]
+
+
+def test_overnight_malaysia_window():
+    start = datetime.fromisoformat("2026-12-23T22:00").time()
+    end = datetime.fromisoformat("2026-12-24T07:00").time()
+    for utc, expected in [
+        ("2026-12-23T14:30Z", True),
+        ("2026-12-23T22:30Z", True),
+        ("2026-12-24T00:30Z", False),
+    ]:
+        local = datetime.fromisoformat(utc).astimezone(service.MALAYSIA)
+        assert service.in_quiet_hours(local.time(), start, end) is expected
+
+
+def test_device_transfer_and_unlink(database):
+    with TestClient(app) as first, TestClient(app) as second:
+        old, _ = account(first, "original")
+        new, _ = account(second, "next")
+        path = "/api/v1/notifications/{}/devices"
+        payload = {"fid": "synthetic-installation"}
+        for client, uid in [(first, old), (second, new)]:
+            assert client.put(path.format(uid), json=payload).is_success
+        for client, uid, expected in [(first, old, [(new,)]), (second, new, [])]:
+            assert client.request("DELETE", path.format(uid), json=payload).is_success
+            with database() as db:
+                assert db.execute("SELECT user_id FROM notification_devices").fetchall() == expected

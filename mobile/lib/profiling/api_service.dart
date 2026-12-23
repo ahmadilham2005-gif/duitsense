@@ -17,11 +17,12 @@ class ApiError implements Exception {
 class ApiService {
   ApiService({
     http.Client? client,
-    this.base = const String.fromEnvironment(
+    String base = const String.fromEnvironment(
       'DUITSENSE_API_URL',
       defaultValue: 'http://10.0.2.2:8000/api/v1',
     ),
-  }) : _client = client ?? http.Client();
+  }) : base = base.trim().replaceFirst(RegExp(r'/+$'), ''),
+       _client = client ?? http.Client();
 
   final http.Client _client;
   final String base;
@@ -130,6 +131,9 @@ class ApiService {
     final uri = Uri.tryParse('$base$path');
     if (uri == null ||
         uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
         (uri.scheme != 'https' && !(kDebugMode && uri.scheme == 'http'))) {
       throw const ApiError(
         'Configure the DuitSense API address. Release builds require HTTPS.',

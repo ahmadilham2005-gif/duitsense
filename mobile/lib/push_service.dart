@@ -25,6 +25,11 @@ class PushService {
 
   StreamSubscription<String>? _registrations;
   StreamSubscription<RemoteMessage>? _opened;
+  StreamSubscription<RemoteMessage>? _foreground;
+
+  static bool matchesAccount(int? active, int uid, RemoteMessage message) =>
+      active == uid && message.data['user_id'] == uid.toString();
+
   Future<void> _pending = Future.value();
   int? _account;
   String? _fid;
@@ -33,11 +38,12 @@ class PushService {
     ApiService api,
     int uid,
     VoidCallback openAlerts,
+    VoidCallback showAlert,
   ) async {
     if (!_ready || _account == uid) return;
     _account = uid;
     void open(RemoteMessage message) {
-      if (_account == uid && message.data['user_id'] == uid.toString()) {
+      if (matchesAccount(_account, uid, message)) {
         openAlerts();
       }
     }
@@ -52,6 +58,11 @@ class PushService {
       if (_account != uid ||
           permission.authorizationStatus == AuthorizationStatus.denied) {
         return;
+      }
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        _foreground = FirebaseMessaging.onMessage.listen((message) {
+          if (matchesAccount(_account, uid, message)) showAlert();
+        });
       }
       await messaging.setForegroundNotificationPresentationOptions(
         alert: true,
@@ -85,6 +96,7 @@ class PushService {
   Future<void> stop(ApiService api) async {
     final uid = _account;
     _account = null;
+    await _foreground?.cancel();
     await _opened?.cancel();
     await _registrations?.cancel();
     if (uid == null) return;
@@ -109,6 +121,7 @@ class PushService {
 
   void dispose() {
     _account = null;
+    _foreground?.cancel();
     _opened?.cancel();
     _registrations?.cancel();
   }

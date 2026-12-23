@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'receipt_screen.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
@@ -181,7 +182,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       label: Text(tab == 1 ? 'Add expense' : 'Add bill'),
                     ),
                   ),
-                if (tab == 1 && widget.api != null)
+                if (tab == 1 &&
+                    widget.api != null &&
+                    !kIsWeb &&
+                    defaultTargetPlatform == TargetPlatform.iOS)
                   TextButton.icon(
                     icon: const Icon(Icons.mail_outline),
                     label: const Text('Review email receipts'),

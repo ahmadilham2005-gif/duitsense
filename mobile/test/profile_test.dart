@@ -16,6 +16,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
+  test('Android API prefix and unexpected responses', () async {
+    final api = ApiService(
+      base: 'http://10.0.2.2:8000/api/v1/',
+      client: MockClient((request) async {
+        expect(request.url.path, '/api/v1/notifications/42/check');
+        return http.Response('[]', 200);
+      }),
+    );
+    addTearDown(api.close);
+    await expectLater(api.checkAlerts(42), throwsA(isA<ApiError>()));
+  });
+
+  test('reject an API query before sending a request', () async {
+    final api = ApiService(
+      base: 'http://10.0.2.2:8000/api/v1?wrong',
+      client: MockClient((_) async => fail('unexpected request')),
+    );
+    addTearDown(api.close);
+    await expectLater(api.me(), throwsA(isA<ApiError>()));
+  });
+
+  testWidgets('login validates fields and toggles password visibility', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const DuitSenseApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your email'), findsOneWidget);
+    expect(find.text('Enter your password'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).first, 'invalid');
+    await tester.tap(find.text('Log in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid email address'), findsOneWidget);
+    for (final hidden in [true, false]) {
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).obscureText,
+        hidden,
+      );
+      await tester.tap(
+        find.byTooltip(hidden ? 'Show password' : 'Hide password'),
+      );
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('read-only demo has all five tabs and exits without a session', (
     tester,
   ) async {
@@ -182,6 +228,9 @@ void main() {
   testWidgets(
     'unreachable API offers retry and never silently shows mock balances',
     (tester) async {
+      tester.view.physicalSize = const Size(480, 135);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final service = ApiService(
         client: MockClient((req) async {
           if (req.url.path.endsWith('/login')) {
@@ -196,7 +245,9 @@ void main() {
         MaterialApp(home: SessionScreen(service: service)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Retry'), findsOneWidget);
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
       expect(find.text('Read-only sample data'), findsNothing);
       expect(await service.restore(), isTrue);
     },
