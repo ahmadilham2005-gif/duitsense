@@ -1,3 +1,111 @@
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from auth.database import get_connection
+import firebase_admin
+from firebase_admin import credentials, messaging
+
+if not firebase_admin._apps:
+    cred = credentials.Certificate("firebase-key.json")
+    firebase_admin.initialize_app(cred)
+
+router = APIRouter(prefix="/notifications", tags=["Notifications"])
+
+
+def send_push_notification(fcm_token: Optional[str], title: str, body: str):
+    """Send a push notification via Firebase Cloud Messaging."""
+    if not fcm_token:
+        return
+    try:
+        message = messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            token=fcm_token,
+        )
+        messaging.send(message)
+    except Exception as e:
+        print(f"FCM push failed: {e}")
+
+
+def _is_in_quiet_hours(
+    now_local: time,
+    quiet_start: Optional[time],
+    quiet_end: Optional[time],
+) -> bool:
+    """Return True if now_local falls inside the user's quiet hours window."""
+    if not quiet_start or not quiet_end:
+        return False
+    if quiet_start <= quiet_end:
+        return quiet_start <= now_local <= quiet_end
+    # Handles overnight windows (e.g., 22:00 to 07:00)
+    return now_local >= quiet_start or now_local <= quiet_end
+
+
+class NotificationPrefsUpdate(BaseModel):
+    limit: bool = True
+    bills: bool = True
+    forecast: bool = True
+    anomaly: bool = True
+
+
+class FcmTokenUpdate(BaseModel):
+    fcm_token: str
+
+
+@router.get("/{user_id}")
+def get_notifications(user_id: int):
+    """Fetch notification history for a user."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, type, priority, message, sent_at, read_at
+                FROM notifications
+                WHERE user_id = %s
+                ORDER BY sent_at DESC
+                LIMIT 50
+                """,
+                (user_id,),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "id": r[0],
+            "type": r[1],
+            "priority": r[2],
+            "message": r[3],
+            "sent_at": r[4].isoformat() if r[4] else None,
+            "read_at": r[5].isoformat() if r[5] else None,
+        }
+        for r in rows
+    ]
+
+
+@router.put("/{user_id}/prefs")
+def update_preferences(user_id: int, payload: NotificationPrefsUpdate):
+    """Update notification preferences in notification_preferences."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT user_id FROM app_user WHERE user_id = %s", (user_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="User not found")
+
+            cur.execute(
+                """
+                INSERT INTO notification_preferences (user_id, notif_prefs, updated_at)
+                VALUES (%s, %s::jsonb, now())
+                ON CONFLICT (user_id)
+                DO UPDATE SET notif_prefs = EXCLUDED.notif_prefs, updated_at = now()
+                """,
+                (user_id, payload.model_dump_json()),
+            )
+        conn.commit()
+    return {"status": "preferences_updated"}
+
+
 @router.post("/{user_id}/check")
 def check_and_generate_alerts(user_id: int):
     """
@@ -7,6 +115,8 @@ def check_and_generate_alerts(user_id: int):
     today = date.today()
     now_local = datetime.now().time()
     alerts_to_create = []
+    created = []
+    pushes_to_send = []
 
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -78,7 +188,6 @@ def check_and_generate_alerts(user_id: int):
             if prefs.get("limit", True) and "limit" not in sent_today and next_payday:
                 days_left = max((next_payday - today).days, 1)
 
-                # Calculate current balance from opening_balance minus cycle expenses
                 if cycle_id:
                     cur.execute(
                         "SELECT COALESCE(SUM(amount), 0) FROM expense WHERE user_id = %s AND cycle_id = %s",
@@ -230,8 +339,7 @@ def check_and_generate_alerts(user_id: int):
                 if not (in_quiet_hours and priority == "info")
             ]
 
-            # 11. Save generated alerts & send FCM push notification
-            created = []
+            # 11. Save generated alerts in DB
             for n_type, priority, message in final_alerts:
                 cur.execute(
                     """
@@ -251,12 +359,12 @@ def check_and_generate_alerts(user_id: int):
                         "sent_at": row[4].isoformat(),
                     }
                 )
-                send_push_notification(
-                    fcm_token,
-                    title=f"DuitSense Alert ({n_type.title()})",
-                    body=message,
-                )
+                pushes_to_send.append((f"DuitSense Alert ({n_type.title()})", message))
         conn.commit()
+
+    # 12. Send FCM push notifications only after DB commit succeeds
+    for title, body in pushes_to_send:
+        send_push_notification(fcm_token, title=title, body=body)
 
     return {
         "in_quiet_hours": in_quiet_hours,
@@ -264,10 +372,6 @@ def check_and_generate_alerts(user_id: int):
         "created_count": len(created),
         "notifications": created,
     }
-
-
-class FcmTokenUpdate(BaseModel):
-    fcm_token: str
 
 
 @router.post("/{user_id}/fcm-token")
