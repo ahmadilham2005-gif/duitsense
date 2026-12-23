@@ -151,6 +151,8 @@ class ApiService {
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',
+          409 when path == '/budget/receipts' =>
+            'Already imported or cycle changed. Refresh to check.',
           409 when !signedIn =>
             'This email is already registered. Log in instead.',
           409 => 'The active cycle changed. Refresh your dashboard.',

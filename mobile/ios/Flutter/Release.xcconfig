@@ -1,1 +1,3 @@
 #include "Generated.xcconfig"
+GMAIL_REVERSED_ID = duitsense-unconfigured
+#include? "DuitSense.local.xcconfig"

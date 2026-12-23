@@ -47,7 +47,7 @@ class Device(BaseModel):
 
 
 class LegacyToken(BaseModel):
-    fcm_token: str = Field(min_length=1, max_length=4096)
+    fcm_token: str | None = Field(min_length=1, max_length=4096)
 
 
 @router.get("/{user_id}")

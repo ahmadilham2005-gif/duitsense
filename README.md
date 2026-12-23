@@ -8,7 +8,7 @@ Verified with Flutter 3.50.3, Dart 3.14.3, Xcode 27.3, iOS 27.3 Simulator, Pytho
 - Home, alert checks and the SQL view use the same spending rules, including overdue commitments, bill payments, the buffer and whole-sen rounding. The alert check calculates the current forecast from live cycle inputs.
 - Alerts shows saved history, preferences and Malaysia-time quiet hours. The app checks on dashboard load, after a successful save and refresh, on resume and when opening Alerts. Urgent alerts can still arrive during quiet hours.
 - iOS follows system appearance. At accessibility sizes, the seven-day chart switches to labeled horizontal bars.
-- Push delivery requires private configuration and device verification. The receipt scripts support research datasets. Mailbox import remains outside this release.
+- Push delivery requires private configuration and device verification. The receipt scripts support research datasets. Optional iOS Gmail review is described below.
 
 ### iOS Simulator
 
@@ -26,6 +26,16 @@ Use a reachable HTTPS address for a signed device build. The simulator's loopbac
 DuitSense helps students plan spending until payday. The **User Profiling and Dashboarding** module connects the Flutter app to FastAPI and Supabase PostgreSQL. Start with the read-only demo or sign in to use a real pay cycle.
 
 [Mobile source](mobile/lib) · [Profiling API](backend/profiling) · [K-Means notebook](backend/profiling/spending_profiles.ipynb) · [Teammate prompt](backend/profiling/HANDOFF.md)
+
+## Run locally on an iPhone Simulator
+
+On macOS, open Xcode once and install an iOS runtime under Settings → Components. Create an iPhone in Devices and Simulators. Confirm that `xcrun simctl list devices available` lists it. Install Flutter, Python 3.12 or uv, and native PostgreSQL tools or Node.js 22 with npm. From the repository root run:
+
+```sh
+./Run-iOS.command
+```
+
+This boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
 
 ## Run the app
 
@@ -67,7 +77,7 @@ The app uses the existing FastAPI register, login and `/auth/me` routes. The Flu
 
 ### Database prerequisites
 
-For an existing installation, back up the database and review the migrations on a copy first. The API uses a trusted backend owner role. Verify the six singular tables and apply [profiling](backend/profiling/user_profile.sql) if missing, then [budget](backend/budget/setup.sql), [view 001](backend/database/postgres/001_safe_daily_limit_view.sql) and [notifications 002](backend/database/postgres/002_notifications_forecasts.sql) in order. Migration 002 preserves existing records and stops on incompatible UUID account columns. Existing numeric installations also need 002 for the device table. The API performs no startup migrations.
+For an existing installation, back up the database and review the migrations on a copy first. The API uses a trusted backend owner role. Verify the six singular tables and apply [profiling](backend/profiling/user_profile.sql) if missing, then [budget](backend/budget/setup.sql), [view 001](backend/database/postgres/001_safe_daily_limit_view.sql) and [notifications 002](backend/database/postgres/002_notifications_forecasts.sql) in order. Migration 002 preserves existing records and stops on incompatible UUID account columns. Existing numeric installations also need 002 for the device table. Apply [004](backend/database/postgres/004_import.sql) for receipt imports. The API performs no startup migrations.
 
 The current login and pay-cycle routes use numeric `app_user.user_id` and `pay_cycle.cycle_id`. The older `docs/schema.sql` describes a separate UUID design. The plural `users`, `pay_cycles`, `spending_profiles` and `forecasts` tables also use different foreign keys. Never match those systems by assuming their IDs coincide. The [test fixture](backend/profiling/tests/schema.sql) is for a disposable test schema only.
 
@@ -114,10 +124,14 @@ To check accounts when the app is closed, run `python -m notifications.run_check
 
 #### Optional iPhone push delivery
 
-1. Use an Apple team and a push-enabled bundle ID that matches the Firebase iOS app. Configure APNs in Firebase and use the correct provisioning profile. The Runner target includes the push entitlement.
+1. The test target uses `com.sirrcartierr.duitsense.test`. Use an Apple team and a push-enabled bundle ID that matches the Firebase iOS app. Configure APNs in Firebase and use the correct provisioning profile. The Runner target includes the push entitlement.
 2. Place the private client configuration at `mobile/ios/Runner/GoogleService-Info.plist`. Xcode copies it during the build. Add `--dart-define=DUITSENSE_PUSH=true` alongside the HTTPS API URL. Keep all credentials outside version control.
 3. Install the server service-account file at `backend/firebase-key.json` or set `FIREBASE_KEY_PATH` to its private path. Firebase Admin 7.8+ supports installation ID delivery. Sign in and grant permission on the test iPhone.
 4. Verify registration, foreground, background, closed and locked delivery, tap-to-Alerts, refresh and account switching. Verify console delivery separately from messages generated by the backend. Simulator checks cover the in-app history. Physical APNs delivery requires a connected device and the private project configuration.
+
+#### iOS receipt review
+
+For iOS receipt review, enable Gmail API for a dedicated test OAuth client. Create an ignored `mobile/ios/Flutter/DuitSense.local.xcconfig` with separate `GMAIL_CLIENT_ID = <iOS client ID>` and `GMAIL_REVERSED_ID = <reversed client ID>` lines. Use an iOS client matching the bundle ID. Invite only dedicated test accounts in Google Auth Platform → Audience. Confirm the selected inbox before granting read-only access. In Expenses select **Review email receipts**. Read-only Gmail consent allows a search for up to ten recent matching messages. Review extracted amounts before confirming. Text, HTML and the first five text-bearing PDF pages (up to 2 MB per part) are read locally. Scanned images have no OCR. The parser is heuristic. Refunds, transfers, income, unsupported currencies and ambiguous totals should be reviewed without posting a debit. Only confirmed expense fields and a per-message fingerprint are submitted. Import requires migration 004. No inbox synchronization runs in the background.
 
 #### Private receipt research
 
@@ -129,7 +143,7 @@ Use a separate research database. For `tools/load_receipts.py`, apply [legacy_sa
 - Verify legacy bill amounts, frequencies and due dates before extending schedules. Unknown frequency rows retain only existing payment records. Edit tracking, cancellation and idempotency keys for expense and bill creation remain open. After a timeout, refresh before resubmitting. Test two staging accounts and compare the worked example with Arif's separate SQL function before retiring either schema.
 - Keep receipts outside this public repository. In a private folder use labels.csv with columns `filename,source_type,merchant,date,amount,category,direction`, numbered files like 001.txt, YYYY-MM-DD dates, positive amounts such as 12.50, and expense or income. Use the [loader's category list](backend/budget/samples.py). Review every redaction manually. The basic pattern check cannot guarantee anonymity. Never include credentials or raw messages.
 - From backend run `python -m budget.samples /private/path/receipts` for offline validation. For reviewed data only, provision [samples.sql](backend/budget/samples.sql) in a private research database, configure RESEARCH_DATABASE_URL on the server and append `--import-reviewed`. This stages rows separately from public.receipt_samples and app expenses. Existing filenames are skipped. Keep a held-out fifth of the sample set. Resolve the mapping to the team's original sample table before combining datasets.
-- Gmail OAuth, encrypted token storage, receipt parsing, duplicate detection and transfer/income/foreign-currency review remain separate work. The app does not read mail. A manually entered Transfers expense reduces cash like any other category. Do not enter internal transfers as spending.
+
 
 ### Review prompt for Arif
 

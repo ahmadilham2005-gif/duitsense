@@ -1,3 +1,4 @@
+import 'receipt_screen.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
 import 'alert_history.dart';
@@ -179,6 +180,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       icon: const Icon(Icons.add),
                       label: Text(tab == 1 ? 'Add expense' : 'Add bill'),
                     ),
+                  ),
+                if (tab == 1 && widget.api != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.mail_outline),
+                    label: const Text('Review email receipts'),
+                    onPressed: () async {
+                      final saved = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ReceiptScreen(
+                            widget.api!,
+                            data.cycle['cycle_id'],
+                          ),
+                        ),
+                      );
+                      if (mounted && saved == true) widget.onRefresh?.call();
+                    },
                   ),
                 if (tab == 1 || tab == 3) ...[
                   if (tab == 3) ...[

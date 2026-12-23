@@ -237,3 +237,5 @@ labels.csv
 client_secret*.json
 token.json
 google-services.json
+GoogleService-Info.plist
+mobile/ios/Flutter/DuitSense.local.xcconfig
