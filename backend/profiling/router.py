@@ -133,8 +133,8 @@ def get_active_cycle(user_id: User):
         return public_cycle(active_cycle(cur, user_id))
 
 
-def dashboard(cur, user_id, cycle):
-    today = today_my()
+def dashboard(cur, user_id, cycle, *, today=None):
+    today = today or today_my()
     if not cycle["start_date"] <= today < cycle["next_payday"]:
         raise HTTPException(409, "Start a new pay cycle to see insights.")
     cur.execute(

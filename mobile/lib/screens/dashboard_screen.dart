@@ -1,7 +1,7 @@
 import 'receipt_screen.dart';
-import '../push_service.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
+import 'alert_history.dart';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +12,8 @@ class DashboardScreen extends StatefulWidget {
   final Profile data;
   final ApiService? api;
   final String name;
+  final int? userId;
+  final int alertOpens;
   final VoidCallback onLogout;
   final VoidCallback? onEdit, onNew, onRefresh;
   const DashboardScreen({
@@ -19,6 +21,8 @@ class DashboardScreen extends StatefulWidget {
     required this.data,
     this.api,
     required this.name,
+    this.userId,
+    this.alertOpens = 0,
     required this.onLogout,
     this.onEdit,
     this.onNew,
@@ -30,29 +34,53 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  int tab = 0;
-  late final history = widget.api?.alerts();
+  late int tab;
+  Future<List<Json>>? history;
+  late final AppLifecycleListener lifecycle;
 
   @override
   void initState() {
     super.initState();
-    history?.ignore();
-    PushService.openAlerts.addListener(_openAlerts);
-    _openAlerts();
+    tab = widget.alertOpens > 0 ? 4 : 0;
+    lifecycle = AppLifecycleListener(onResume: _check);
+    _check();
   }
 
-  void _openAlerts() {
-    final target = PushService.openAlerts.value;
-    if (target != null && target == widget.api?.userId) {
-      setState(() => tab = 4);
-      PushService.openAlerts.value = null;
+  @override
+  void didUpdateWidget(DashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.alertOpens != widget.alertOpens) {
+      tab = 4;
+      _check();
     }
   }
 
   @override
   void dispose() {
-    PushService.openAlerts.removeListener(_openAlerts);
+    lifecycle.dispose();
     super.dispose();
+  }
+
+  Future<List<Json>> _fetch(ApiService api, int uid) async {
+    try {
+      await api.checkAlerts(uid);
+    } on ApiError catch (error) {
+      if (error.status == 401) rethrow;
+      // Historical alerts can still be read if generation is temporarily unavailable.
+    }
+    return api.history(uid);
+  }
+
+  void _check() {
+    final api = widget.api;
+    final uid = widget.userId;
+    if (api == null || uid == null || !mounted) return;
+    final result = _fetch(api, uid);
+    // Checks also run on Home, before the history widget subscribes.
+    result.ignore();
+    setState(() {
+      history = result;
+    });
   }
 
   Future<void> entry([Json? payment]) async {
@@ -216,33 +244,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
                 if (tab == 4) ...[
                   if (history != null)
-                    FutureBuilder<List<dynamic>>(
-                      future: history,
-                      builder: (context, snapshot) {
-                        if (snapshot.hasError) {
-                          return const Text(
-                            'Could not load saved alerts. Refresh to retry.',
-                          );
-                        }
-                        if (!snapshot.hasData) {
-                          return const LinearProgressIndicator();
-                        }
-                        return Column(
-                          children: [
-                            for (final alert in snapshot.data!)
-                              ListTile(
-                                title: Text(alert['message']),
-                                subtitle: Text(
-                                  DateTime.parse(alert['sent_at'])
-                                      .toLocal()
-                                      .toString()
-                                      .split('.')
-                                      .first,
-                                ),
-                              ),
-                          ],
-                        );
-                      },
+                    AlertHistory(
+                      future: history!,
+                      api: widget.api!,
+                      uid: widget.userId!,
+                      refresh: _check,
                     ),
                   Text('Cycle reminders', style: text.titleLarge),
                   const SizedBox(height: 12),
@@ -281,7 +287,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
+        onDestinationSelected: (i) {
+          setState(() => tab = i);
+          if (i == 4) _check();
+        },
         labelBehavior:
             MediaQuery.sizeOf(context).width < 380 ||
                 MediaQuery.textScalerOf(context).scale(12) > 15
@@ -306,18 +315,26 @@ class _Amount extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      children: [
-        Expanded(child: Text(name)),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            amount,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+    child: MediaQuery.textScalerOf(context).scale(12) > 16
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name),
+              Text(amount, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: Text(name)),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  amount,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
-    ),
   );
 }
 
@@ -445,6 +462,9 @@ class _Week extends StatelessWidget {
     final values = [
       for (final point in data.trend) (point['amount_cents'] as int) / 100,
     ];
+    final large =
+        MediaQuery.textScalerOf(context).scale(12) > 16 ||
+        MediaQuery.sizeOf(context).width < 350;
     final peak = values.reduce((a, b) => a > b ? a : b);
     return Card(
       child: Padding(
@@ -464,6 +484,15 @@ class _Week extends StatelessWidget {
             const SizedBox(height: 12),
             if (peak == 0)
               const Text('No spending recorded this week.')
+            else if (large)
+              for (var i = 0; i < values.length; i++) ...[
+                _Amount(
+                  days[DateTime.parse(data.trend[i]['date']).weekday - 1],
+                  rm(data.trend[i]['amount_cents']),
+                ),
+                LinearProgressIndicator(value: values[i] / peak),
+                const SizedBox(height: 8),
+              ]
             else
               SizedBox(
                 height: 145,
@@ -485,6 +514,7 @@ class _Week extends StatelessWidget {
                       bottomTitles: AxisTitles(
                         sideTitles: SideTitles(
                           showTitles: true,
+                          reservedSize: 30,
                           getTitlesWidget: (value, meta) {
                             final d = DateTime.parse(
                               data.trend[value.toInt()]['date'],

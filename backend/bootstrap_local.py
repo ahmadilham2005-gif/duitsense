@@ -30,16 +30,9 @@ def install():
                 "SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)
             ).fetchone():
                 db.execute("CREATE ROLE " + role + " NOLOGIN")
-        for path in [
-            root / "profiling/tests/schema.sql",
-            root / "profiling/user_profile.sql",
-            root / "budget/setup.sql",
-            root / "budget/samples.sql",
-            *sorted((root / "database/postgres").glob("*.sql")),
-        ]:
-            db.execute(path.read_text())
-            print("Installed", path.name)
-
-
-if __name__ == "__main__":
-    install()
+        directory = root / "database/postgres"
+        for line in (directory / "install.sql").read_text().splitlines():
+            if line.startswith("\\ir "):
+                path = directory / line[4:]
+                db.execute(path.read_text())
+                print("Installed", path.name)

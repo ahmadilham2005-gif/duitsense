@@ -1,5 +1,28 @@
 # DuitSense
 
+## Version 1.0.1+2 · iOS and backend
+
+Verified with Flutter 3.50.3, Dart 3.14.3, Xcode 27.3, iOS 27.3 Simulator, Python 3.12 and disposable PostgreSQL 17.12. Flutter analysis, 9 Flutter tests, 23 backend tests, the simulator build and unsigned release build passed.
+
+- The API and tests start without Firebase credentials. The new PostgreSQL installer supports a blank local database.
+- Home, alert checks and the SQL view use the same spending rules, including overdue commitments, bill payments, the buffer and whole-sen rounding. The alert check calculates the current forecast from live cycle inputs.
+- Alerts shows saved history, preferences and Malaysia-time quiet hours. The app checks on dashboard load, after a successful save and refresh, on resume and when opening Alerts. Urgent alerts can still arrive during quiet hours.
+- iOS follows system appearance. At accessibility sizes, the seven-day chart switches to labeled horizontal bars.
+- Push delivery requires private configuration and device verification. The receipt scripts support research datasets. Optional iOS Gmail review is described below.
+
+### iOS Simulator
+
+Start the local API below, then run these commands from the repository root on macOS with Xcode and a booted simulator. Replace `SIMULATOR_ID` with the device ID from `flutter devices`.
+
+```sh
+cd mobile
+flutter pub get
+flutter devices
+flutter run -d "SIMULATOR_ID" --dart-define=DUITSENSE_API_URL=http://127.0.0.1:8000/api/v1
+```
+
+Use a reachable HTTPS address for a signed device build. The simulator's loopback address points to the Mac.
+
 DuitSense helps students plan spending until payday. The **User Profiling and Dashboarding** module connects the Flutter app to FastAPI and Supabase PostgreSQL. Start with the read-only demo or sign in to use a real pay cycle.
 
 [Mobile source](mobile/lib) · [Profiling API](backend/profiling) · [K-Means notebook](backend/profiling/spending_profiles.ipynb) · [Teammate prompt](backend/profiling/HANDOFF.md)
@@ -13,8 +36,6 @@ On macOS, open Xcode once and install an iOS runtime under Settings → Componen
 ```
 
 This boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
-
-The [bootstrap script](backend/bootstrap_local.py) is only for empty local development databases. It uses the minimal numeric schema and local roles. Do not execute the bootstrap or legacy replacement migration 002 on a shared environment. For existing numeric installations review the updated 001 view, optional 003 research table, and additive 004 receipt ledger independently. No app startup migrations run.
 
 ## Run the app
 
@@ -36,25 +57,27 @@ flutter run --dart-define=DUITSENSE_API_URL=https://your-api.example/api/v1
 
 ## Start the API for real accounts
 
-1. From the root, open a second terminal. Use Python 3.12, create a virtual environment and install the backend packages.
-2. Copy `backend/env.example` to `backend/.env`. Set `DATABASE_URL` to the team's PostgreSQL connection string with SSL and set `JWT_SECRET` to an independent random secret. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep both values on the server.
-3. Check the database prerequisites below. Start the server from `backend` and open [the interactive API docs](http://127.0.0.1:8000/docs).
+Use Python 3.12 and PostgreSQL 15 or newer. Create a fresh local database with your PostgreSQL owner account. Run the installer only on an empty database. It creates the account, cycle, budget, profiling, view and notification objects without requiring Supabase roles.
 
 ```sh
+createdb duitsense_local
+psql -X -d duitsense_local -f backend/database/postgres/install.sql
 cd backend
-python -m venv .venv
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-# On macOS or Linux use source .venv/bin/activate instead
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
+export DATABASE_URL=postgresql:///duitsense_local
+export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 python -m uvicorn main:app --reload --port 8000
 ```
 
-The app uses the existing FastAPI register, login and `/auth/me` routes. The Flutter client stores only the bearer token in platform secure storage and clears it on sign-out or session expiry. New accounts and expired cycles go to setup. A returning user with a current cycle opens Home. Use the menu on Home to **Edit pay cycle** or **Start new pay cycle**. Edits preserve the cycle ID, start date and expense links. Starting a new cycle archives the previous one.
+The example generates a temporary signing secret. For persistent sessions, keep a stable private secret on the server. Windows PowerShell uses `.\.venv\Scripts\Activate.ps1`. Set `DATABASE_URL` and `JWT_SECRET` through the environment or an untracked `backend/.env`. [Interactive API docs](http://127.0.0.1:8000/docs) are available locally.
+
+The app uses the existing FastAPI register, login and `/auth/me` routes. The Flutter client stores the bearer token and optional push installation ID in platform secure storage and clears it on sign-out or session expiry. New accounts and expired cycles go to setup. A returning user with a current cycle opens Home. Use the menu on Home to **Edit pay cycle** or **Start new pay cycle**. Edits preserve the cycle ID, start date and expense links. Starting a new cycle archives the previous one.
 
 ### Database prerequisites
 
-The shared Supabase project already has [the profiling table](backend/profiling/user_profile.sql). Run that migration **once** only on another Supabase environment with the existing `app_user`, `pay_cycle`, `expense`, `category`, `bill` and `bill_payment` tables. Use a trusted backend database role that can access the server-only table. Row-level security is enabled and mobile clients have no direct grants. The migration does not change the existing tables.
+For an existing installation, back up the database and review the migrations on a copy first. The API uses a trusted backend owner role. Verify the six singular tables and apply [profiling](backend/profiling/user_profile.sql) if missing, then [budget](backend/budget/setup.sql), [view 001](backend/database/postgres/001_safe_daily_limit_view.sql) and [notifications 002](backend/database/postgres/002_notifications_forecasts.sql) in order. Migration 002 preserves existing records and stops on incompatible UUID account columns. Existing numeric installations also need 002 for the device table. Apply [004](backend/database/postgres/004_import.sql) for receipt imports. The API performs no startup migrations.
 
 The current login and pay-cycle routes use numeric `app_user.user_id` and `pay_cycle.cycle_id`. The older `docs/schema.sql` describes a separate UUID design. The plural `users`, `pay_cycles`, `spending_profiles` and `forecasts` tables also use different foreign keys. Never match those systems by assuming their IDs coincide. The [test fixture](backend/profiling/tests/schema.sql) is for a disposable test schema only.
 
@@ -62,11 +85,11 @@ The current login and pay-cycle routes use numeric `app_user.user_id` and `pay_c
 
 The opening balance already includes income. Subtract recorded expenses once, reserve savings and unpaid active bill payments due before payday, including overdue amounts, and apply the safety buffer to the non-negative remainder. Divide by the number of days left and round down to whole sen. For RM400 with RM50 protected, a 10% buffer, no bills and 10 days left, the daily limit is **RM31.50**. Today's spending already affects the balance. All dates follow Malaysia time.
 
-Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows local reminders and signed-in notification history. Signed-in users can record expenses and schedule or pay bills. The demo remains read-only. Push delivery is separate.
+Home shows the current plan and a seven-day chart. Expenses shows category totals for the active cycle. Bills lists upcoming unpaid payments. Alerts shows generated history alongside local cycle reminders. Signed-in users can record expenses and schedule or pay bills. The demo remains read-only. Push delivery is separate.
 
 ## Budgeting module
 
-### What Arif can try
+### Budget example
 
 1. Sign in and create a cycle with RM590 opening balance, RM100 protected, payday 19 days away and a 5% buffer. Opening balance includes income. Editing a cycle keeps its expenses. Starting a new one archives them.
 2. In **Bills**, add RM50 rent due today. The API should show RM440 before the buffer. Home should show RM418 after the buffer and **RM22.00 per day**. Current cash stays RM590 until payment.
@@ -95,13 +118,24 @@ Send the existing bearer token. Every POST needs the current cycle_id. Use decim
 
 ### Integration with notifications and receipt tools
 
-The authenticated [notification routes](backend/notifications/router.py) use numeric account IDs at `/api/v1/notifications/{user_id}`. The original root prefix remains available with the same ownership checks. Dashboard refresh automatically requests an alert check. For background checks, schedule `python -m notifications.worker` from backend every few minutes. It evaluates active accounts with registered devices. Preferences accept paired quiet_start and quiet_end times in Malaysia time. Urgent history remains visible during quiet hours and remote delivery is suppressed.
+The app uses `/api/v1/notifications/{user_id}` with the existing bearer session. Legacy `/notifications/{user_id}` routes also require the matching signed-in account. GET returns the latest 50 alerts. POST `/check` evaluates spending, bill dates, projected shortfall and unusually large purchases. GET and PUT `/prefs` read and change alert types and quiet hours. PUT and DELETE `/devices` link and unlink the current Firebase installation. Legacy token uploads remain available at POST `/fcm-token`.
 
-For physical iPhone push, select a signing team for the test bundle `com.sirrcartierr.duitsense.test` and place the matching Firebase file at `mobile/ios/Runner/GoogleService-Info.plist`. The build phase checks the bundle ID and copies this ignored file. Do not also add it to Copy Bundle Resources. Enable Push Notifications for the Apple App ID and configure an APNs key in Firebase. This client uses Firebase installation ID registration. The alert check returns `push_status`. Only `accepted_by_fcm` means the provider accepted the send, and that alone cannot establish device delivery. Keep server credentials outside Git and point GOOGLE_APPLICATION_CREDENTIALS to the test service account. Firebase is optional for the local API. One device token is stored per account. Logout attempts to unregister and unlink it. Offline revocation and notification delivery require device testing.
+To check accounts when the app is closed, run `python -m notifications.run_checks` periodically from `backend` with the same server environment. Configure this in your scheduler, for example every 15 minutes. Checks serialize on the account row and store at most one alert per type per Malaysia calendar day.
+
+#### Optional iPhone push delivery
+
+1. The test target uses `com.sirrcartierr.duitsense.test`. Use an Apple team and a push-enabled bundle ID that matches the Firebase iOS app. Configure APNs in Firebase and use the correct provisioning profile. The Runner target includes the push entitlement.
+2. Place the private client configuration at `mobile/ios/Runner/GoogleService-Info.plist`. Xcode copies it during the build. Add `--dart-define=DUITSENSE_PUSH=true` alongside the HTTPS API URL. Keep all credentials outside version control.
+3. Install the server service-account file at `backend/firebase-key.json` or set `FIREBASE_KEY_PATH` to its private path. Firebase Admin 7.8+ supports installation ID delivery. Sign in and grant permission on the test iPhone.
+4. Verify registration, foreground, background, closed and locked delivery, tap-to-Alerts, refresh and account switching. Verify console delivery separately from messages generated by the backend. Simulator checks cover the in-app history. Physical APNs delivery requires a connected device and the private project configuration.
+
+#### iOS receipt review
 
 For iOS receipt review, enable Gmail API for a dedicated test OAuth client. Create an ignored `mobile/ios/Flutter/DuitSense.local.xcconfig` with separate `GMAIL_CLIENT_ID = <iOS client ID>` and `GMAIL_REVERSED_ID = <reversed client ID>` lines. Use an iOS client matching the bundle ID. Invite only dedicated test accounts in Google Auth Platform → Audience. Confirm the selected inbox before granting read-only access. In Expenses select **Review email receipts**. Read-only Gmail consent allows a search for up to ten recent matching messages. Review extracted amounts before confirming. Text, HTML and the first five text-bearing PDF pages (up to 2 MB per part) are read locally. Scanned images have no OCR. The parser is heuristic. Refunds, transfers, income, unsupported currencies and ambiguous totals should be reviewed without posting a debit. Only confirmed expense fields and a per-message fingerprint are submitted. Import requires migration 004. No inbox synchronization runs in the background.
 
-The team’s [receipt loader](tools/load_receipts.py) uses a different CSV format and the original `receipt_samples` table. Follow its instructions for that dataset. The optional research workflow below uses a separate schema.
+#### Private receipt research
+
+Use a separate research database. For `tools/load_receipts.py`, apply [legacy_samples.sql](backend/budget/legacy_samples.sql) there and point the loader's `DATABASE_URL` at that database. Its CSV columns are `file,source_type,merchant,amount,txn_date,label_category,direction`. Run with `--dry-run` first. The budget research workflow below uses its own table, categories and CSV.
 
 ### Database review and remaining work
 
@@ -109,6 +143,7 @@ The team’s [receipt loader](tools/load_receipts.py) uses a different CSV forma
 - Verify legacy bill amounts, frequencies and due dates before extending schedules. Unknown frequency rows retain only existing payment records. Edit tracking, cancellation and idempotency keys for expense and bill creation remain open. After a timeout, refresh before resubmitting. Test two staging accounts and compare the worked example with Arif's separate SQL function before retiring either schema.
 - Keep receipts outside this public repository. In a private folder use labels.csv with columns `filename,source_type,merchant,date,amount,category,direction`, numbered files like 001.txt, YYYY-MM-DD dates, positive amounts such as 12.50, and expense or income. Use the [loader's category list](backend/budget/samples.py). Review every redaction manually. The basic pattern check cannot guarantee anonymity. Never include credentials or raw messages.
 - From backend run `python -m budget.samples /private/path/receipts` for offline validation. For reviewed data only, provision [samples.sql](backend/budget/samples.sql) in a private research database, configure RESEARCH_DATABASE_URL on the server and append `--import-reviewed`. This stages rows separately from public.receipt_samples and app expenses. Existing filenames are skipped. Keep a held-out fifth of the sample set. Resolve the mapping to the team's original sample table before combining datasets.
+
 
 ### Review prompt for Arif
 
@@ -144,7 +179,9 @@ From `mobile`, run `flutter analyze` and `flutter test`. From `backend`, run the
 
 ```sh
 python -m pip install pytest httpx
+createdb duitsense_test
+export PROFILE_TEST_DATABASE_URL=postgresql:///duitsense_test
 python -m pytest -q profiling/tests
 ```
 
-The database test runs only when `PROFILE_TEST_DATABASE_URL` points to a disposable local PostgreSQL instance. It creates and removes an isolated test schema and exercises sign-in, cycle rollover, edits, profile persistence, user separation and the forecast contract. Never use the shared project for automated test data.
+The database tests run only when `PROFILE_TEST_DATABASE_URL` points to a disposable local PostgreSQL instance. Each creates and removes an isolated test schema and exercises sign-in, cycle rollover, edits, profile persistence, user separation and the forecast contract. Never use the shared project for automated test data.

@@ -1,44 +1,30 @@
--- Active-cycle allowance in Malaysia time. Reserve overdue payments and truncate to sen.
-CREATE OR REPLACE VIEW v_safe_daily_limit AS
-SELECT
-    c.user_id,
-    c.cycle_id,
-    (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date                                         AS calc_date,
-    c.next_payday,
-    c.opening_balance - COALESCE(e.total_spent, 0)       AS current_balance,
-    c.protected_savings,
-    COALESCE(b.upcoming_bills, 0)                        AS upcoming_bills,
-    GREATEST(
-        (c.opening_balance - COALESCE(e.total_spent, 0)
-         - c.protected_savings - COALESCE(b.upcoming_bills, 0))
-        * (1 - c.buffer_pct / 100.0), 0)                 AS spendable,
-    GREATEST(c.next_payday - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)            AS days_left,
-    TRUNC(
-        GREATEST(
-            (c.opening_balance - COALESCE(e.total_spent, 0)
-             - c.protected_savings - COALESCE(b.upcoming_bills, 0))
-            * (1 - c.buffer_pct / 100.0), 0)
-        / GREATEST(c.next_payday - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)::numeric, 2) AS safe_daily_limit
-FROM pay_cycle c
-LEFT JOIN (
-    SELECT x.cycle_id, SUM(x.amount) AS total_spent
-    FROM expense x JOIN pay_cycle pc ON pc.cycle_id=x.cycle_id AND x.user_id=pc.user_id
-    WHERE x.expense_date BETWEEN pc.start_date AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date
-    GROUP BY x.cycle_id
-) e ON e.cycle_id = c.cycle_id
-LEFT JOIN (
-    SELECT bl.user_id, SUM(bp.amount) AS upcoming_bills
-    FROM bill_payment bp
-    JOIN bill bl ON bl.bill_id = bp.bill_id
-    JOIN pay_cycle pc ON pc.user_id = bl.user_id AND pc.is_active = 'Y'
-    WHERE bp.status = 'UNPAID'
-      AND bl.is_active = 'Y'
-      AND bp.due_date <  pc.next_payday
-    GROUP BY bl.user_id
-) b ON b.user_id = c.user_id
-WHERE c.is_active = 'Y'
- AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date >= c.start_date
- AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date < c.next_payday;
-
--- Quick test:
--- SELECT * FROM v_safe_daily_limit WHERE user_id = 1;
+-- Same active cycle, calendar, reservations and whole-sen floors as profiling.insights.
+CREATE OR REPLACE VIEW public.v_safe_daily_limit WITH (security_invoker = true) AS
+WITH calendar AS (
+    SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS today
+), balances AS (
+    SELECT c.user_id, c.cycle_id, today AS calc_date, c.next_payday,
+           c.opening_balance - COALESCE((
+               SELECT SUM(e.amount) FROM public.expense e
+               WHERE e.user_id=c.user_id AND e.cycle_id=c.cycle_id
+                 AND e.expense_date BETWEEN c.start_date AND today
+           ), 0) AS current_balance,
+           c.protected_savings,
+           COALESCE((
+               SELECT SUM(p.amount) FROM public.bill_payment p
+               JOIN public.bill b USING (bill_id)
+               WHERE b.user_id=c.user_id AND b.is_active='Y'
+                 AND p.status='UNPAID' AND p.due_date < c.next_payday
+           ), 0) AS upcoming_bills,
+           c.buffer_pct, c.next_payday - today AS days_left
+    FROM public.pay_cycle c CROSS JOIN calendar
+    WHERE c.is_active='Y' AND c.start_date <= today AND today < c.next_payday
+), plans AS (
+    SELECT *, floor(greatest(current_balance - protected_savings - upcoming_bills, 0)
+                    * (100 - buffer_pct)) AS spendable_sen
+    FROM balances
+)
+SELECT user_id, cycle_id, calc_date, next_payday, current_balance, protected_savings,
+       upcoming_bills, spendable_sen / 100.0 AS spendable, days_left,
+       trunc(spendable_sen / days_left, 0) / 100.0 AS safe_daily_limit
+FROM plans;

@@ -424,6 +424,7 @@ def test_alert_ownership(prefix, monkeypatch):
 
 def test_alerts_and_receipts(database, monkeypatch):
     from notifications import router as alerts
+    from notifications import service
     from datetime import datetime, time
 
     class Clock(datetime):
@@ -431,16 +432,17 @@ def test_alerts_and_receipts(database, monkeypatch):
         def now(cls, tz=None):
             return cls(2026, 12, 14, 14, tzinfo=tz)
 
-    monkeypatch.setattr(alerts, "datetime", Clock)
+    monkeypatch.setattr(service, "get_connection", database)
+    monkeypatch.setattr(service, "datetime", Clock)
     monkeypatch.setattr(alerts, "get_connection", database)
-    assert alerts._is_in_quiet_hours(time(1), time(22), time(7))
-    assert not alerts._is_in_quiet_hours(time(12), time(22), time(7))
+    assert service.in_quiet_hours(time(1), time(22), time(7))
+    assert not service.in_quiet_hours(time(12), time(22), time(7))
     with database() as db:
         sql = HERE.parents[1] / "database/postgres"
         tables = (sql / "002_notifications_forecasts.sql").read_text()
         db.execute(
             tables[
-                tables.index("CREATE TABLE notifications") : tables.index(
+                tables.index("CREATE TABLE IF NOT EXISTS notifications") : tables.index(
                     "-- Same protection"
                 )
             ]

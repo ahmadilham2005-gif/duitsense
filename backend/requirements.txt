@@ -5,4 +5,5 @@ python-dotenv
 bcrypt
 PyJWT
 email-validator
-firebase-admin
+firebase-admin>=7.8.0
+tzdata

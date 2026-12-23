@@ -1,0 +1,197 @@
+"""Regression tests against an isolated installation of the PostgreSQL migrations."""
+
+import os
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import psycopg
+import pytest
+from auth import router as auth
+from auth import security
+from fastapi.testclient import TestClient
+from main import app
+from notifications import router, service
+from profiling import router as profiles
+
+ROOT = Path(__file__).resolve().parents[2]
+TODAY = datetime.now(service.MALAYSIA).date()
+
+
+@pytest.fixture
+def database(monkeypatch):
+    url = os.getenv("PROFILE_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set PROFILE_TEST_DATABASE_URL to a disposable local database")
+    schema = "test_alerts_" + uuid4().hex
+
+    def connect():
+        return psycopg.connect(url, options=f"-c search_path={schema} -c timezone=UTC")
+
+    with psycopg.connect(url) as db:
+        db.execute(f"CREATE SCHEMA {schema}")
+    try:
+        directory = ROOT / "database/postgres"
+        with connect() as db:
+            for line in (directory / "install.sql").read_text().splitlines():
+                if line.startswith("\\ir "):
+                    sql = (directory / line[4:]).read_text()
+                    sql = sql.replace("public.", schema + ".").replace(
+                        "'public'", f"'{schema}'"
+                    )
+                    sql = sql.replace(
+                        "search_path TO public", f"search_path TO {schema}"
+                    )
+                    db.execute(sql)
+        for module in (auth, profiles, router, service):
+            monkeypatch.setattr(module, "get_connection", connect)
+        monkeypatch.setattr(security, "JWT_SECRET", secrets.token_hex(32))
+        monkeypatch.setattr(service, "send_push", lambda *args: None)
+        monkeypatch.setattr(router, "send_push", service.send_push)
+        yield connect
+    finally:
+        with psycopg.connect(url) as db:
+            db.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+def account(client, name, opening=590, savings=100, days=19, buffer=5):
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"{name}@example.org",
+            "password": secrets.token_urlsafe(16),
+            "display_name": name,
+        },
+    ).json()
+    client.headers["Authorization"] = "Bearer " + registration["access_token"]
+    cycle = client.post(
+        "/api/v1/profile/cycle",
+        json={
+            "income_amount": opening,
+            "opening_balance": opening,
+            "protected_savings": savings,
+            "buffer_pct": buffer,
+            "next_payday": str(TODAY + timedelta(days=days)),
+            "start_date": str(TODAY - timedelta(days=7)),
+        },
+    ).json()
+    return registration["user_id"], cycle["cycle_id"]
+
+
+def test_budget_and_alerts(database):
+    with TestClient(app) as client:
+        uid, cycle = account(client, "budget")
+        alerts = f"/api/v1/notifications/{uid}"
+        bills = "/api/v1/budget/bills"
+        due = {"cycle_id": cycle, "due_date": str(TODAY)}
+        bid = client.post(bills, json={**due, "name": "Rent", "amount": 50}).json()[
+            "bill_id"
+        ]
+        with database() as db:
+            db.execute(
+                "UPDATE bill_payment SET due_date=%s", (TODAY - timedelta(days=1),)
+            )
+            assert (
+                db.execute(
+                    "SELECT safe_daily_limit FROM v_safe_daily_limit"
+                ).fetchone()[0]
+                == 22
+            )
+            db.execute("UPDATE bill_payment SET due_date=%s", (TODAY,))
+        assert (
+            client.post(alerts + "/check").json()["notifications"][0]["type"] == "bill"
+        )
+        assert client.post(f"{bills}/{bid}/pay", json=due).status_code == 200
+        assert client.post(alerts + "/check").json()["created_count"] == 0
+        client.post(
+            "/api/v1/budget/expenses",
+            json={"cycle_id": cycle, "amount": 2, "category": "Food"},
+        )
+        assert client.get("/api/v1/insights").json()["safe_daily_limit_cents"] == 2190
+        assert client.post(alerts + "/check").json()["created_count"] == 0
+        assert len(client.get(alerts).json()) == 1
+        uid, _ = account(client, "rounding", 2, 0, 3, 0)
+        with database() as db:
+            row = db.execute(
+                "SELECT safe_daily_limit*100 FROM v_safe_daily_limit WHERE user_id=%s",
+                (uid,),
+            )
+            assert row.fetchone()[0] == 66
+
+
+def test_forecast_anomaly_and_account_boundaries(database):
+    with TestClient(app) as client:
+        uid, cycle = account(client, "forecast", 200, 50, 10, 0)
+        alerts = f"/api/v1/notifications/{uid}"
+        with database() as db:
+            db.execute("ALTER TABLE expense DROP COLUMN merchant")
+        for offset in range(1, 8):
+            assert (
+                client.post(
+                    "/api/v1/budget/expenses",
+                    json={
+                        "cycle_id": cycle,
+                        "amount": 10,
+                        "category": "Food",
+                        "expense_date": str(TODAY - timedelta(days=offset)),
+                    },
+                ).status_code
+                == 201
+            )
+        result = client.post(alerts + "/check").json()
+        assert "RM30.00" in result["notifications"][0]["message"]
+        client.post(
+            "/api/v1/budget/expenses",
+            json={"cycle_id": cycle, "amount": 26, "category": "Food"},
+        )
+        assert {
+            n["type"] for n in client.post(alerts + "/check").json()["notifications"]
+        } == {"anomaly", "limit"}
+        assert (
+            client.put(alerts + "/devices", json={"fid": "fixture"}).status_code == 200
+        )
+        account(client, "second")
+        for base in (alerts, f"/notifications/{uid}"):
+            for method, suffix, payload in [
+                ("GET", "", None),
+                ("GET", "/prefs", None),
+                ("PUT", "/prefs", {"limit": False}),
+                ("POST", "/check", None),
+                ("POST", "/fcm-token", {"fcm_token": "fixture"}),
+                ("PUT", "/devices", {"fid": "fixture"}),
+                ("DELETE", "/devices", {"fid": "fixture"}),
+            ]:
+                assert (
+                    client.request(method, base + suffix, json=payload).status_code
+                    == 403
+                )
+
+
+def test_threshold_and_duplicate_checks(database):
+    with TestClient(app) as client:
+        uid, cycle = account(client, "threshold", 158, 0, 10, 0)
+        alerts = f"/api/v1/notifications/{uid}"
+        client.post(
+            "/api/v1/budget/bills",
+            json={
+                "cycle_id": cycle,
+                "due_date": str(TODAY + timedelta(days=6)),
+                "name": "Rent",
+                "amount": 50,
+            },
+        )
+        client.post(
+            "/api/v1/budget/expenses",
+            json={"cycle_id": cycle, "amount": 8, "category": "Food"},
+        )
+        assert client.put(
+            alerts + "/prefs", json={"quiet_start": "00:00", "quiet_end": "23:59:59"}
+        ).is_success
+        assert client.post(alerts + "/check").json()["created_count"] == 0
+        client.put(alerts + "/prefs", json={"quiet_start": None, "quiet_end": None})
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            checks = list(pool.map(service.generate_alerts, [uid, uid]))
+        assert sum(c["created_count"] for c in checks) == 1
+        assert "RM10.00" in client.get(alerts).json()[0]["message"]

@@ -3,98 +3,113 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-typedef TokenSender = Future<void> Function(String token);
+import 'profiling/api_service.dart';
 
+/// Push is optional. Alert history works on a local build without Firebase.
 class PushService {
-  static StreamSubscription<String>? _refresh;
   static bool _ready = false;
-  static int _generation = 0;
-  static final openAlerts = ValueNotifier<int?>(null);
+  static const _storage = FlutterSecureStorage();
+  static const _key = 'duitsense.installation';
 
   static Future<void> init() async {
-    if (kIsWeb ||
-        ![
-          TargetPlatform.iOS,
-          TargetPlatform.android,
-        ].contains(defaultTargetPlatform)) {
-      return;
-    }
+    if (!const bool.fromEnvironment('DUITSENSE_PUSH')) return;
     try {
       await Firebase.initializeApp();
       _ready = true;
+    } catch (_) {
+      debugPrint('Push unavailable. Check the Firebase app configuration.');
+    }
+  }
+
+  StreamSubscription<String>? _registrations;
+  StreamSubscription<RemoteMessage>? _opened;
+  Future<void> _pending = Future.value();
+  int? _account;
+  String? _fid;
+
+  Future<void> registerForUser(
+    ApiService api,
+    int uid,
+    VoidCallback openAlerts,
+  ) async {
+    if (!_ready || _account == uid) return;
+    _account = uid;
+    void open(RemoteMessage message) {
+      if (_account == uid && message.data['user_id'] == uid.toString()) {
+        openAlerts();
+      }
+    }
+
+    try {
       final messaging = FirebaseMessaging.instance;
+      _opened = FirebaseMessaging.onMessageOpenedApp.listen(open);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) open(initial);
+      if (_account != uid) return;
+      final permission = await messaging.requestPermission();
+      if (_account != uid ||
+          permission.authorizationStatus == AuthorizationStatus.denied) {
+        return;
+      }
       await messaging.setForegroundNotificationPresentationOptions(
         alert: true,
         badge: true,
         sound: true,
       );
-      FirebaseMessaging.onMessageOpenedApp.listen(_open);
-      final initial = await messaging.getInitialMessage();
-      if (initial != null) _open(initial);
-    } catch (_) {
-      debugPrint('Push unavailable. Local account features remain available.');
-    }
-  }
-
-  static void _open(RemoteMessage message) {
-    openAlerts.value = int.tryParse(message.data['user_id'] ?? '');
-  }
-
-  static Future<void> registerForUser(TokenSender sendToken) async {
-    if (!_ready) return;
-    final generation = ++_generation;
-    try {
-      final messaging = FirebaseMessaging.instance;
-      final permission = await messaging.requestPermission();
-      if (generation != _generation ||
-          permission.authorizationStatus == AuthorizationStatus.denied) {
-        return;
-      }
-      await _refresh?.cancel();
-      if (generation != _generation) return;
-      _refresh = messaging.onRegistered.listen((token) async {
-        if (generation != _generation) return;
-        try {
-          for (var attempt = 0; attempt < 3; attempt++) {
-            if (generation != _generation) return;
-            try {
-              await sendToken(token);
-              break;
-            } catch (_) {
-              if (attempt == 2) rethrow;
-              await Future<void>.delayed(Duration(seconds: 1 << attempt));
+      if (_account != uid) return;
+      _registrations = messaging.onRegistered.listen((fid) {
+        _pending = _pending.then((_) async {
+          if (_account != uid) return;
+          try {
+            final previous = _fid ?? await _storage.read(key: _key);
+            if (_account != uid) return;
+            await api.device(uid, fid);
+            _fid = fid;
+            await _storage.write(key: _key, value: fid);
+            if (previous != null && previous != fid) {
+              await api.device(uid, previous, remove: true);
             }
+          } catch (_) {
+            debugPrint('Could not update push registration.');
           }
-        } catch (_) {
-          debugPrint('Device registration failed.');
-        }
+        });
       });
-      // iOS may still be waiting for Apple when the permission sheet closes.
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        for (var attempt = 0; attempt < 12; attempt++) {
-          if (generation != _generation) return;
-          if (await messaging.getAPNSToken() != null) break;
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-        }
-      }
-      if (generation == _generation) await messaging.register();
+      await messaging.register();
     } catch (_) {
-      debugPrint('Push unavailable on this device.');
+      debugPrint('Device registration unavailable.');
     }
   }
 
-  static Future<void> stop() async {
-    ++_generation;
-    openAlerts.value = null;
-    await _refresh?.cancel();
-    _refresh = null;
-    if (_ready) {
+  Future<void> stop(ApiService api) async {
+    final uid = _account;
+    _account = null;
+    await _opened?.cancel();
+    await _registrations?.cancel();
+    if (uid == null) return;
+    try {
+      await _pending;
+      final fid = _fid ?? await _storage.read(key: _key);
+      if (fid != null) await api.device(uid, fid, remove: true);
+      await _storage.delete(key: _key);
+    } catch (_) {
+      debugPrint('Could not unlink this device on the server.');
+    } finally {
+      _fid = null;
       try {
         await FirebaseMessaging.instance.unregister().timeout(
-          const Duration(seconds: 3),
+          const Duration(seconds: 5),
         );
-      } catch (_) {}
+      } catch (_) {
+        debugPrint('Push unregistration unavailable.');
+      }
     }
+  }
+
+  void dispose() {
+    _account = null;
+    _opened?.cancel();
+    _registrations?.cancel();
   }
 }
