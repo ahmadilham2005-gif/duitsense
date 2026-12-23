@@ -1,6 +1,6 @@
 # Android Gmail verification · 24 December 2026
 
-PR #13 remains a draft. Runtime baseline `16c50eb`. The verification update changes tests and documentation only. All mailbox examples use synthetic receipts. No shared database was used.
+PR #13 remains a draft. Verified on Windows at `e352b13` with application code from `16c50eb`. All mailbox examples use synthetic receipts. No shared database was used.
 
 ## Automated checks
 
@@ -11,12 +11,11 @@ PR #13 remains a draft. Runtime baseline `16c50eb`. The verification update chan
 | Receipt tests | Passed | Text, nested HTML, mocked PDF and image extraction, ignored PNGs, date and amount validation, preview editing and explicit confirmation |
 | Backend compilation | Passed | Python compileall on the backend source |
 | API smoke test | Passed | Fresh PostgreSQL 18 cluster, schema installation, registration 201 and login 200, then clean shutdown |
-| Backend regression | 28 passed via local harness | Both profiling test modules ran on disposable PostgreSQL 18. An ad hoc runner expanded parameter sets, invoked fixture functions and used unittest context managers for patching and exception assertions. Includes test_alerts_and_receipts (rollback, duplicate prevention, one GMAIL row, RM19.90 remaining), account isolation and alert checks. This was not a pytest run. |
-| Standard pytest invocation | Blocked | pytest absent from the local virtual environment. The package index could not be resolved. |
+| Backend pytest | 28 passed in 16.80 s | pytest 9.2.0 on disposable PostgreSQL 18. Includes receipt rollback, replay protection, account isolation and alert checks. One Starlette TestClient deprecation warning about httpx. The temporary database shut down normally. |
 | Existing Android debug APK | Verified | ZIP integrity and apksigner verification passed. Debug SHA-1 matched the Android OAuth registration. The debug kernel contained the current source of all 11 Dart files. The native sampling helper and bundled recognition assets were present. |
-| New Android build | Blocked | Gradle 9.5.0 rejected the Flutter SDK Gradle project directory during configuration in the restricted Windows environment. No new APK was produced here. |
+| Android debug build | Passed | Windows PowerShell log for `e352b13` confirms Gradle `assembleDebug` completed in 124.5 s and produced `mobile/build/app/outputs/flutter-apk/app-debug.apk`. |
 
-The existing APK checks do not prove that a fresh build is reproducible. Flutter widget and mocked channel tests do not exercise Google authentication, native OCR or iOS PDF rendering.
+The signature check was on the earlier APK. The new build was not tested on a device as part of the verification script. Flutter widget and mocked channel tests do not exercise Google authentication, native OCR or iOS PDF rendering.
 
 ## Earlier SQL checks
 
