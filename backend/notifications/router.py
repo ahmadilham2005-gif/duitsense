@@ -7,9 +7,32 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from auth.database import get_connection
+import firebase_admin
+from firebase_admin import credentials, messaging
+
+if not firebase_admin._apps:
+    cred = credentials.Certificate("firebase-key.json")
+    firebase_admin.initialize_app(cred)
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
+def send_push_notification(fcm_token: Optional[str], title: str, body: str):
+    if not fcm_token:
+        return
+    try:
+        message = messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            token=fcm_token,
+        )
+        messaging.send(message)
+    except Exception as e:
+        print(f"FCM push failed: {e}")
+
+
+class NotificationPrefsUpdate(BaseModel):
+    limit: bool = True
+    bills: bool = True
+    forecast: bool = True
 
 class NotificationPrefsUpdate(BaseModel):
     limit: bool = True
@@ -113,11 +136,11 @@ def check_and_generate_alerts(user_id: UUID):
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # 1. Fetch user profile, preferences, quiet hours & spending_type
+            # 1. Fetch user profile, preferences, quiet hours, spending_type & fcm_token
             cur.execute(
                 """
                 SELECT current_balance, protected_savings, next_payday,
-                       notif_prefs, quiet_start, quiet_end, spending_type
+                       notif_prefs, quiet_start, quiet_end, spending_type, fcm_token
                 FROM profiles
                 WHERE id = %s
                 """,
@@ -135,6 +158,7 @@ def check_and_generate_alerts(user_id: UUID):
                 quiet_start,
                 quiet_end,
                 spending_type,
+                fcm_token,
             ) = profile
 
             prefs = notif_prefs or {"limit": True, "bills": True, "forecast": True, "anomaly": True}
@@ -319,6 +343,11 @@ def check_and_generate_alerts(user_id: UUID):
                         "sent_at": row[4].isoformat(),
                     }
                 )
+                send_push_notification(
+                    fcm_token,
+                    title=f"DuitSense Alert ({n_type.title()})",
+                    body=message,
+                )
         conn.commit()
 
     return {
@@ -327,3 +356,21 @@ def check_and_generate_alerts(user_id: UUID):
         "created_count": len(created),
         "notifications": created,
     }
+
+class FcmTokenUpdate(BaseModel):
+    fcm_token: str
+
+
+@router.post("/{user_id}/fcm-token")
+def save_fcm_token(user_id: UUID, payload: FcmTokenUpdate):
+    """Save the device's Firebase Cloud Messaging token."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE profiles SET fcm_token = %s WHERE id = %s RETURNING id",
+                (payload.fcm_token, user_id),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="User profile not found")
+        conn.commit()
+    return {"status": "token_saved"}
