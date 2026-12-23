@@ -1,66 +1,68 @@
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
+
 const port = Number(process.env.TEST_PORT || 18743)
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port')
-const local = 'http://localhost:' + port
-const origin = process.argv[2] || local
-if (origin !== local && origin !== 'https://duitsense-alerts.sirrcartierr.workers.dev')
-  throw Error('Unexpected origin')
-const { PAIR } = JSON.parse(
-  fs.readFileSync(
-    origin.startsWith('https:') ? '.secrets.json' : '.dev.vars.json',
-  ),
-)
-const ctx = await chromium.launchPersistentContext('', {
-  channel: 'chrome',
-  headless: true,
-  ignoreDefaultArgs: ['--disable-background-networking'],
-  viewport: { width: 390, height: 844 },
-})
-const page = ctx.pages()[0] || (await ctx.newPage())
-page.setDefaultTimeout(32000)
-page.on('pageerror', (e) => console.log(e.message))
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw Error('Invalid port')
+const origin = 'http://localhost:' + port
+const { PAIR } = JSON.parse(fs.readFileSync('.dev.vars.json'))
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const iphone =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+const android =
+  'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/135.0.0.0 Mobile Safari/537.36'
 try {
-  await ctx.grantPermissions(['notifications'], { origin })
-  await page.goto(origin)
-  await page.fill('#code', PAIR)
-  await page.click('#pair button')
-  await page.waitForSelector('#dash')
-  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
-  console.log('Paired', origin)
-  await page.click('#enable')
-  await page.waitForFunction(
-    () =>
-      !document.querySelector('#test').hidden ||
-      document.querySelector('#error').textContent,
+  const other = await browser.newPage({ userAgent: android })
+  await other.goto(origin)
+  await other.waitForSelector('#unsupported')
+  assert.equal(await other.isVisible('#pair'), false)
+  assert.equal(await other.locator('link[rel=manifest]').count(), 0)
+  assert.equal(
+    await other.evaluate(
+      async () => (await navigator.serviceWorker.getRegistrations()).length,
+    ),
+    0,
   )
-  if (await page.innerText('#error'))
-    throw Error(await page.innerText('#error'))
-  console.log('Subscribed')
-  await page.fill('#clock', '13:47')
-  await page.click('#save')
-  await page.getByText('Every day at 13:47 MYT').waitFor()
-  await page.reload()
-  await page.getByText('Every day at 13:47 MYT').waitFor()
-  await page.click('#stop')
-  await page.waitForSelector('#stop', { state: 'hidden' })
-  console.log('Schedule persisted and cancelled')
-  await page.click('#test')
-  await page.waitForFunction(
-    () =>
-      /Displayed|failed|Opened/i.test(
-        document.querySelector('#result').textContent,
-      ),
-    null,
-    { timeout: 60000 },
+  const post = (page, path, data = {}) =>
+    page.request.post(origin + path, { headers: { Origin: origin }, data })
+  assert.equal((await post(other, '/pair', { code: PAIR })).status(), 403)
+  console.log('Android blocked before pairing and service worker registration')
+
+  const ios = await browser.newPage({
+    userAgent: iphone,
+    viewport: { width: 390, height: 844 },
+  })
+  await ios.goto(origin)
+  await ios.waitForSelector('#install')
+  assert.equal(await ios.locator('link[rel=manifest]').count(), 1)
+  await ios.addInitScript(() =>
+    Object.defineProperty(navigator, 'standalone', { value: true }),
   )
-  console.log(await page.innerText('#result'))
-  assert.match(await page.innerText('#result'), /Displayed|Opened/)
-} finally {
-  if (await page.isVisible('#off')) {
-    await page.click('#off')
-    await page.waitForSelector('#pair')
+  await ios.reload()
+  await ios.fill('#code', PAIR)
+  await ios.click('#pair button')
+  await ios.waitForSelector('#dash')
+  assert(await ios.evaluate(() => document.body.scrollWidth <= innerWidth))
+  const subscribe = (endpoint) =>
+    post(ios, '/subscribe', {
+      sub: { endpoint, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } },
+    })
+  for (const endpoint of [
+    'https://fcm.googleapis.com/fcm/send/fixture',
+    'https://updates.push.services.mozilla.com/fixture',
+    'https://web.push.apple.com.example.org/fixture',
+  ]) {
+    assert.equal((await subscribe(endpoint)).status(), 400)
   }
-  await ctx.close()
+  assert.equal(
+    (await subscribe('https://web.push.apple.com/fixture')).status(),
+    200,
+  )
+  assert.equal((await post(ios, '/off')).status(), 200)
+  console.log(
+    'Simulated iPhone setup and Apple-only subscription filtering passed. No push was sent.',
+  )
+} finally {
+  await browser.close()
 }

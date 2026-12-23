@@ -10,11 +10,13 @@ const json = (data = {}, status = 200, headers = {}) =>
 const id = () => crypto.randomUUID()
 const day = 86400000
 const sessionLife = 180 * day
-const providers = new Set([
-  'https://web.push.apple.com',
-  'https://fcm.googleapis.com',
-  'https://updates.push.services.mozilla.com',
-])
+const appleOrigin = 'https://web.push.apple.com'
+const appleSubscription = (sub) => sub?.endpoint?.startsWith(appleOrigin + '/')
+const iosClient = (req) => {
+  const ua = req.headers.get('user-agent') || ''
+  // iPadOS can advertise a Macintosh user agent. The client also checks touch support.
+  return !/Android/i.test(ua) && /iPhone|iPad|iPod|Macintosh/.test(ua)
+}
 
 export function nextDaily(time, now) {
   const [h, m] = time.split(':').map(Number)
@@ -35,6 +37,8 @@ export default {
       )
         return json({}, 403)
     } else if (req.headers.get('origin') !== origin) return json({}, 403)
+    else if (!['/receipt', '/off'].includes(pathname) && !iosClient(req))
+      return json({ error: 'iOS only' }, 403)
     if (
       req.headers.get('content-type') !== 'application/json' ||
       Number(req.headers.get('content-length') || 0) > 4096
@@ -85,16 +89,20 @@ export class Alerts extends DurableObject {
     })
   }
   bound(d) {
-    return !!(this.financeOn && d.sub && d.binding === this.binding)
+    return !!(
+      this.financeOn &&
+      appleSubscription(d.sub) &&
+      d.binding === this.binding
+    )
   }
   async save() {
     const times = []
     for (const d of Object.values(this.devices))
       times.push(
         d.expiry,
-        d.testAt || Infinity,
-        d.dailyAt || Infinity,
-        d.notifyAt || Infinity,
+        (appleSubscription(d.sub) && d.testAt) || Infinity,
+        (appleSubscription(d.sub) && d.dailyAt) || Infinity,
+        (appleSubscription(d.sub) && d.notifyAt) || Infinity,
         this.bound(d) ? d.pollAt || Infinity : Infinity,
         d.spendingAt || Infinity,
       )
@@ -126,7 +134,7 @@ export class Alerts extends DurableObject {
       let queued = 0
       for (const d of Object.values(this.devices))
         if (
-          d.sub &&
+          appleSubscription(d.sub) &&
           d.expiry > now &&
           !d.notifyAt &&
           now - (d.lastNotify || 0) > 30000
@@ -171,7 +179,11 @@ export class Alerts extends DurableObject {
     }
     if (!d || d.expiry <= now || d.origin !== origin) return json({}, 401)
     if (path === '/link-spending') {
-      if (!this.financeOn || !d.sub || b.code !== this.env.FINANCE_LINK)
+      if (
+        !this.financeOn ||
+        !appleSubscription(d.sub) ||
+        b.code !== this.env.FINANCE_LINK
+      )
         return json({}, 403)
       if (
         Object.values(this.devices).some(
@@ -202,7 +214,7 @@ export class Alerts extends DurableObject {
         return json({}, 400)
       }
       if (
-        !providers.has(url.origin) ||
+        url.origin !== appleOrigin ||
         url.username ||
         url.password ||
         !/^[-_a-zA-Z0-9]{87}$/.test(s.keys?.p256dh) ||
@@ -223,13 +235,13 @@ export class Alerts extends DurableObject {
           'ds=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
       })
     } else if (path === '/test') {
-      if (!d.sub) return json({}, 409)
+      if (!appleSubscription(d.sub)) return json({}, 409)
       if (d.next > now) return json({}, 429)
       d.testAt = now + 15000
       d.next = now + 30000
     } else if (path === '/daily') {
       if (
-        !d.sub ||
+        !appleSubscription(d.sub) ||
         typeof b.time !== 'string' ||
         (b.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time))
       )
@@ -241,10 +253,10 @@ export class Alerts extends DurableObject {
     return json(
       {
         publicKey: this.keys.publicKey,
-        connected: !!d.sub,
+        connected: appleSubscription(d.sub),
         next: d.next,
         time: d.time,
-        finance: this.financeOn && !!d.sub,
+        finance: this.financeOn && appleSubscription(d.sub),
         linked: this.bound(d),
         monitor: this.bound(d) ? d.monitor : null,
         checked: this.bound(d) ? d.checked : null,
@@ -277,7 +289,7 @@ export class Alerts extends DurableObject {
       ]) {
         if (!d[field] || d[field] > now) continue
         d[field] = field === 'dailyAt' ? nextDaily(d.time, now) : null
-        if (!d.sub) continue
+        if (!appleSubscription(d.sub)) continue
         const e = { time: now, kind, status: 'Sending', key: id() }
         d.history.unshift(e)
         d.history.length = Math.min(d.history.length, 10)

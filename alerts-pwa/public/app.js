@@ -133,7 +133,14 @@ $('financeForm').onsubmit = (e) => {
   })
 }
 $('unlink').onclick = () => run(() => api('unlink-spending'))
-if (ios && !installed) $('install').hidden = false
+if (ios) {
+  const manifest = document.createElement('link')
+  manifest.rel = 'manifest'
+  manifest.href = '/manifest.webmanifest'
+  document.head.append(manifest)
+}
+if (!ios) $('unsupported').hidden = false
+else if (!installed) $('install').hidden = false
 else
   run(async () => {
     if ('serviceWorker' in navigator) {

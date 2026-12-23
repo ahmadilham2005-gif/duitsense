@@ -1,8 +1,8 @@
-# DuitSense Alerts
+# DuitSense Alerts for iOS
 
 [Open the hosted PWA](https://duitsense-alerts.sirrcartierr.workers.dev/)
 
-This companion runs on Cloudflare Workers with a SQLite-backed Durable Object. It sends Web Push directly to browser push services. It does not require a running Mac, the Flutter app, a Firebase key or an Apple developer membership. Free-tier quotas apply. Deployment is separate from merging changes into GitHub.
+This companion runs on Cloudflare Workers with a SQLite-backed Durable Object. It accepts Apple Web Push subscriptions only. Android users continue using the native app. The web interface checks for iOS or iPadOS before pairing. The Worker rejects Android pairing requests and skips non-Apple subscriptions during delivery. Browser detection is a compatibility check, not hardware attestation. It does not require a running Mac, the Flutter app, a Firebase key or an Apple developer membership. Free-tier quotas apply. Deployment is separate from merging changes into GitHub.
 
 ## Install and verify
 
@@ -40,12 +40,11 @@ Run these from another terminal in `alerts-pwa`
 
 ```sh
 npm test
-npm run test:daily
 npm run test:db
 npx wrangler deploy --dry-run
 ```
 
-The first two checks use a fresh Chrome profile and real browser push registration. The daily check takes about two minutes and leaves the web app page before delivery. The database test needs Bash, initdb and pg_ctl on PATH. It starts a temporary socket-only PostgreSQL instance with fictional data and runs the calculation under a SELECT-only role. It does not connect to Supabase.
+The browser test uses isolated Chrome contexts to simulate Android and iPhone setup. It checks Apple endpoint filtering without sending a push. Verify real delivery and the daily schedule on an iPhone using the steps above. For the separate launcher test, run `python -m pytest -q tools/ios/test_launcher.py` at the repository root with backend dependencies and pytest installed. The database test needs Bash, initdb and pg_ctl on PATH. It starts a temporary socket-only PostgreSQL instance with fictional data and runs the calculation under a SELECT-only role. It does not connect to Supabase.
 
 ## Deployment owner
 

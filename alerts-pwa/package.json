@@ -7,8 +7,7 @@
     "deploy": "wrangler deploy --secrets-file .secrets.json",
     "dev": "wrangler dev --port 18743",
     "setup:local": "node setup-local.js",
-    "test:db": "bash monitoring/test.command",
-    "test:daily": "node daily-test.js"
+    "test:db": "bash monitoring/test.command"
   },
   "description": "DuitSense standalone Web Push companion",
   "dependencies": {

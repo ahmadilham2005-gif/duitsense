@@ -53,7 +53,7 @@ for i in {1..100}; do
   if "$py" -c 'import os,psycopg; psycopg.connect(os.environ["DATABASE_URL"]).close()' 2>/dev/null; then break; fi
   sleep .2
 done
-"$py" backend/bootstrap_local.py
+(cd backend && "$py" -c 'from bootstrap_local import install; install()')
 port=$("$py" -c 'import os,socket; s=socket.socket(); s.bind(("127.0.0.1",int(os.getenv("DUITSENSE_LOCAL_PORT","0")))); print(s.getsockname()[1])')
 (cd backend && exec "$py" -m uvicorn main:app --host 127.0.0.1 --port "$port") &
 api=$!
