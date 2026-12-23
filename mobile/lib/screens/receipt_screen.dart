@@ -110,7 +110,9 @@ Json? parseReceipt(String text) {
       : 'expense';
   final currency = amount[1]!.toUpperCase();
   final merchant =
-      extract(r'(?:merchant|paid to|shop|vendor)\s*:?\s*([^\n|]{1,60})') ??
+      extract(
+        r'(?:merchant|paid to|vendor|shop(?=\s*:))\s*:?\s*([^\n|]{1,60})',
+      ) ??
       'Unknown merchant';
   final category =
       RegExp(
@@ -178,16 +180,27 @@ Future<String> receiptBody(
   Json part, {
   required Future<Json> Function(String) attachment,
   int depth = 0,
+  Set<String>? sources,
 }) async {
   if (depth > 12) throw const FormatException('MIME nesting limit');
-  final type = part['mimeType'];
-  if (type == 'application/pdf' &&
-      defaultTargetPlatform != TargetPlatform.iOS) {
-    return '';
-  }
-  if (type == 'application/pdf' ||
-      type == 'text/plain' ||
-      type == 'text/html') {
+  final type = (part['mimeType'] as String? ?? '')
+      .toLowerCase()
+      .split(';')
+      .first
+      .trim();
+  final image =
+      defaultTargetPlatform == TargetPlatform.android &&
+      const {
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/jpg',
+      }.contains(type);
+  final pdf =
+      type == 'application/pdf' &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+  if (pdf || image || type == 'text/plain' || type == 'text/html') {
     Json body = part['body'] ?? <String, dynamic>{};
     if ((body['size'] ?? 0) > 2000000) return '';
     if (body['attachmentId'] != null) {
@@ -197,8 +210,13 @@ Future<String> receiptBody(
     if (encoded is! String || encoded.length > 2666670) return '';
     final bytes = base64Url.decode(base64Url.normalize(encoded));
     if (bytes.length > 2000000) return '';
-    if (type == 'application/pdf') {
-      return await _channel.invokeMethod<String>('pdf', bytes) ?? '';
+    if (pdf || image) {
+      if (bytes.isEmpty) return '';
+      final extracted =
+          await _channel.invokeMethod<String>(pdf ? 'pdf' : 'image', bytes) ??
+          '';
+      if (extracted.trim().isNotEmpty) sources?.add(pdf ? 'PDF' : 'Image OCR');
+      return extracted;
     }
     final text = utf8.decode(bytes, allowMalformed: true);
     return type == 'text/html' ? receiptHtml(text) : text;
@@ -209,6 +227,7 @@ Future<String> receiptBody(
       child,
       attachment: attachment,
       depth: depth + 1,
+      sources: sources,
     );
     if (text.trim().isNotEmpty) parts.add(text);
   }
@@ -370,6 +389,7 @@ class _ReceiptState extends State<ReceiptScreen> {
         'q': 'newer_than:30d {receipt transaction payment refund transfer credited}',
         'maxResults': '10',
       });
+      var skipped = 0;
       for (final message in (page['messages'] as List? ?? []).take(10)) {
         if (!mounted) return;
         final id = message['id'] as String;
@@ -377,14 +397,22 @@ class _ReceiptState extends State<ReceiptScreen> {
         Json? row;
         try {
           if (full['payload'] is! Json) continue;
+          final sources = <String>{};
           final text = await receiptBody(
             full['payload'],
+            sources: sources,
             attachment: (key) => _fetch('/$id/attachments/$key', headers),
           );
           row = parseReceipt(text);
+          if (row != null) {
+            row['source'] = sources.isEmpty
+                ? 'Email text'
+                : sources.join(' + ');
+          }
         } on FormatException {
           continue;
         } on PlatformException {
+          skipped++;
           continue;
         } on TypeError {
           continue;
@@ -400,6 +428,7 @@ class _ReceiptState extends State<ReceiptScreen> {
         }
       }
       notice = rows.isEmpty ? 'No supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR expenses with a valid date can be saved.';
+      if (skipped > 0) notice += ' Some attachments could not be read.';
     } on TimeoutException {
       rows.clear();
       notice = 'Gmail timed out. Check your connection and retry.';
@@ -489,23 +518,12 @@ class _ReceiptState extends State<ReceiptScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      row['merchant'],
-                      style: Theme.of(context).textTheme.titleMedium,
+                    ReceiptPreview(
+                      key: ObjectKey(row),
+                      row: row,
+                      busy: busy,
+                      save: save,
                     ),
-                    Text(
-                      "${row['currency']} ${row['amount']} · ${row['date'] ?? 'Unknown date'}",
-                    ),
-                    Text("${row['category']} · ${row['direction']}"),
-                    if (row['eligible'])
-                      _Review(
-                        key: ObjectKey(row),
-                        row: row,
-                        busy: busy,
-                        save: save,
-                      )
-                    else
-                      const Text('Review only · no debit'),
                   ],
                 ),
               ),
@@ -516,8 +534,8 @@ class _ReceiptState extends State<ReceiptScreen> {
   );
 }
 
-class _Review extends StatefulWidget {
-  const _Review({
+class ReceiptPreview extends StatefulWidget {
+  const ReceiptPreview({
     required super.key,
     required this.row,
     required this.busy,
@@ -529,14 +547,15 @@ class _Review extends StatefulWidget {
   final Future<void> Function(Json) save;
 
   @override
-  State<_Review> createState() => _ReviewState();
+  State<ReceiptPreview> createState() => ReceiptPreviewState();
 }
 
-class _ReviewState extends State<_Review> {
+class ReceiptPreviewState extends State<ReceiptPreview> {
+  bool editing = false;
   final form = GlobalKey<FormState>();
   late String category = widget.row['category'];
   late String amount = widget.row['amount'];
-  late String day = widget.row['date'];
+  late String day = widget.row['date'] ?? '';
 
   @override
   Widget build(BuildContext context) => Form(
@@ -544,52 +563,99 @@ class _ReviewState extends State<_Review> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextFormField(
-          enabled: !widget.busy,
-          initialValue: amount,
-          decoration: const InputDecoration(labelText: 'Expense (RM)'),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          onChanged: (value) => amount = value.trim(),
-          validator: (_) => validReceiptAmount(amount)
-              ? null
-              : 'Enter a positive amount with up to two decimal places.',
+        Text(
+          "Gmail · ${widget.row['source'] ?? 'Email text'}",
+          style: Theme.of(context).textTheme.labelMedium,
         ),
-        TextFormField(
-          enabled: !widget.busy,
-          initialValue: day,
-          decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
-          onChanged: (value) => day = value.trim(),
-          validator: (_) =>
-              receiptDay(day) == day && !DateTime.parse(day).isAfter(todayMY())
-              ? null
-              : 'Use a valid date through today.',
+        const SizedBox(height: 8),
+        Text(
+          widget.row['merchant'],
+          style: Theme.of(context).textTheme.titleMedium,
         ),
-        DropdownButton<String>(
-          value: category,
-          isExpanded: true,
-          items: [
-            for (final name in receiptCategories)
-              DropdownMenuItem(value: name, child: Text(name)),
+        if (!editing) ...[
+          Text(
+            "${widget.row['currency']} $amount",
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          Text("${day.isEmpty ? 'Unknown date' : day} · $category"),
+          if (widget.row['eligible'] != true)
+            Text(
+              "Review only · ${widget.row['direction']} · cannot confirm a single eligible debit",
+            )
+          else ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: widget.busy
+                  ? null
+                  : () => setState(() => editing = true),
+              child: const Text('Edit details'),
+            ),
+            FilledButton(
+              onPressed: widget.busy
+                  ? null
+                  : () {
+                      if (receiptDay(day) != day ||
+                          DateTime.parse(day).isAfter(todayMY())) {
+                        setState(() => editing = true);
+                        WidgetsBinding.instance.addPostFrameCallback(
+                          (_) => form.currentState?.validate(),
+                        );
+                        return;
+                      }
+                      widget.save({
+                        ...widget.row,
+                        'category': category,
+                        'amount': amount,
+                        'date': day,
+                      });
+                    },
+              child: const Text('Confirm and save expense'),
+            ),
           ],
-          onChanged: widget.busy
-              ? null
-              : (value) => setState(() => category = value ?? category),
-        ),
-        OutlinedButton(
-          onPressed: widget.busy
-              ? null
-              : () {
-                  if (form.currentState!.validate()) {
-                    widget.save({
-                      ...widget.row,
-                      'category': category,
-                      'amount': amount,
-                      'date': day,
-                    });
-                  }
-                },
-          child: const Text('Confirm and save expense'),
-        ),
+        ] else ...[
+          TextFormField(
+            enabled: !widget.busy,
+            initialValue: amount,
+            decoration: const InputDecoration(labelText: 'Expense (RM)'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (value) => amount = value.trim(),
+            validator: (_) => validReceiptAmount(amount)
+                ? null
+                : 'Enter a positive amount with up to two decimal places.',
+          ),
+          TextFormField(
+            enabled: !widget.busy,
+            initialValue: day,
+            decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
+            onChanged: (value) => day = value.trim(),
+            validator: (_) =>
+                receiptDay(day) == day &&
+                    !DateTime.parse(day).isAfter(todayMY())
+                ? null
+                : 'Use a valid date through today.',
+          ),
+          DropdownButton<String>(
+            value: category,
+            isExpanded: true,
+            items: [
+              for (final name in receiptCategories)
+                DropdownMenuItem(value: name, child: Text(name)),
+            ],
+            onChanged: widget.busy
+                ? null
+                : (value) => setState(() => category = value ?? category),
+          ),
+          FilledButton(
+            onPressed: widget.busy
+                ? null
+                : () {
+                    if (form.currentState!.validate()) {
+                      setState(() => editing = false);
+                    }
+                  },
+            child: const Text('Review changes'),
+          ),
+        ],
       ],
     ),
   );
