@@ -24,3 +24,12 @@ The test returns a date directly from the open date dialog. It checks dashboard 
 ## Manual demo
 
 Run start_backend.ps1 in one terminal and start_android.ps1 in another from the root using the scripts in tools/local_qa. Quit Flutter with q, then run stop_duitsense.ps1 while the server is active. Manual mode uses ports 55876 and 8000. Backend tests use 55876 and 18761. Each launch creates a fresh local cluster and ignores backend/.env. Keep the server running to preserve a demo session. Temporary workspaces remain at the printed paths after shutdown.
+
+## Optional live Android push check
+
+Only use an approved test Firebase project and a disposable account. The automatic Android journey has no Firebase configuration. Normal local runs intentionally disable sending. Never commit or share key files.
+
+1. Put the Android configuration for com.example.duitsense in mobile/android/app/google-services.json. Set FIREBASE_KEY_PATH to the absolute path of your test service account outside the repository, or use the ignored backend/firebase-key.json. Use an emulator with Google Play services.
+2. Stop any previous manual runner. From the root in an activated backend environment run `python tools/local_qa/runner.py serve --firebase`. This verifies matching project IDs and package locally before enabling live sends. It cannot verify IAM privileges.
+3. In a second terminal from mobile run `flutter run -d emulator-5554 --dart-define=DUITSENSE_API_URL=http://10.0.2.2:8000/api/v1 --dart-define=DUITSENSE_PUSH=true`. A full launch is required. Use a synthetic profile and allow notifications. Wait for "Push registration saved by DuitSense." Refresh to retry after a failure.
+4. After registration, create a new bill due today outside quiet hours. Refresh Alerts. Confirm a new history entry and the foreground banner. Tap View to check routing. A saved entry alone does not prove delivery. For background testing, generate a different eligible alert from a second client while this one is backgrounded. Scheduled checks must use the same local database. Verify logout stops messages. Do not share tokens or identifiers in logs.

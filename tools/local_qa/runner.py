@@ -32,6 +32,38 @@ for key in list(os.environ):
 mode = sys.argv[1] if len(sys.argv) > 1 else "serve"
 if mode not in ("serve", "test", "android"):
     sys.exit("Choose serve, test or android")
+firebase_path = here / ("absent-" + secrets.token_hex(16))
+if "--firebase" in sys.argv:
+    if sys.argv[1:] != ["serve", "--firebase"]:
+        sys.exit("Live Firebase is only supported in manual serve mode.")
+    import json
+
+    firebase_path = Path(
+        os.environ.get("FIREBASE_KEY_PATH", "firebase-key.json")
+    ).resolve()
+    android_config = root / "mobile/android/app/google-services.json"
+    if not android_config.is_file() or not firebase_path.is_file():
+        sys.exit(
+            "Missing Android google-services.json or backend Firebase service account."
+        )
+    try:
+        config = json.loads(android_config.read_text(encoding="utf-8-sig"))
+        credentials = json.loads(firebase_path.read_text(encoding="utf-8-sig"))
+        project = config["project_info"]["project_id"]
+        packages = [
+            c["client_info"].get("android_client_info", {}).get("package_name")
+            for c in config["client"]
+        ]
+        if "com.example.duitsense" not in packages:
+            sys.exit("Android configuration does not include com.example.duitsense.")
+        if not project or project != credentials["project_id"]:
+            sys.exit("Android and backend Firebase projects differ.")
+        if credentials["type"] != "service_account" or not credentials["private_key"]:
+            sys.exit("Expected a Firebase service account.")
+        del credentials, config
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        sys.exit("Cannot validate Firebase configuration. Check both local JSON files.")
+    print("Firebase configuration matches. Live delivery enabled for manual QA.")
 pgport = 55878 if mode == "android" else 55876
 for port in (pgport, dict(test=18761, serve=8000, android=18080)[mode]):
     with socket.socket() as sock:
@@ -47,7 +79,7 @@ os.environ.update(
     PROFILE_TEST_DATABASE_URL=url,
     JWT_SECRET=secrets.token_hex(32),
     PYTHON_DOTENV_DISABLED="1",
-    FIREBASE_KEY_PATH=str(here / ("absent-" + secrets.token_hex(16))),
+    FIREBASE_KEY_PATH=str(firebase_path),
 )
 work = Path(tempfile.mkdtemp(prefix="duitsense-qa-"))
 data = work / "data"
