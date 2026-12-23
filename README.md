@@ -1,5 +1,30 @@
 # DuitSense
 
+## Dashboard and visual identity
+
+DuitSense shows how much you can spend each day until payday, after accounting for bills, protected savings and your buffer. Choose **Explore a read-only demo** on the sign-in screen to try the five tabs without creating an account.
+
+| Previous Home | Updated Home | Insights in dark mode |
+| --- | --- | --- |
+| <img src="docs/redesign/before-home.png" width="260" alt="Previous daily limit and spending chart"> | <img src="docs/redesign/home.png" width="260" alt="New daily limit card and balance visibility control"> | <img src="docs/redesign/insights.png" width="260" alt="Weekly bars and selected Food category"> |
+
+[Previous sign-in](docs/redesign/before-login.png) · [Updated sign-in](docs/redesign/login.png) · [Wide layout](docs/redesign/wide.png)
+
+- Tap the eye to hide amounts on Home. The setting applies to Home only. Signed-in users can add expenses and bills directly from Home.
+- Open Expenses or Insights and tap a category or chart segment to view its total. Tap again to return to the cycle total.
+- The app follows the system appearance. At 950 logical pixels and above, a collapsible sidebar replaces the bottom navigation.
+- Forecasts use the existing server response. The demo has no forecast, so the screenshots show the unavailable state. All screenshots use sample data rendered in Flutter widget tests.
+
+### Brand assets
+
+The [DS mark](mobile/brand/mark.svg) supplies the Flutter logo, Android, iOS, macOS and web icons, [transparent symbol](mobile/brand/symbol.svg) and wordmarks for [light](mobile/brand/wordmark-light.svg) and [dark](mobile/brand/wordmark-dark.svg) surfaces. After editing the mark, run `swift brand/export.swift` from `mobile` on macOS and commit the generated assets together. Rebuild each target to pick up icon changes.
+
+### Redesign verification
+
+From `mobile`, run `flutter pub get`, `flutter analyze`, `flutter test` and, on macOS with Xcode, `flutter build ios --simulator`.
+
+All 18 tests passed and analysis reported no issues. Coverage includes authentication, offline recovery, pay-cycle editing, forecast scenarios, expense entry, alerts, receipt review, Home visibility and wide-screen category selection. The iOS simulator build succeeded. Android runtime, physical devices, live Gmail, push delivery and production API access were not tested in this pass.
+
 ## Version 1.0.2+3 · Android setup and test results
 
 DuitSense targets Android and iOS. The API client trims trailing slashes and rejects base URLs with user info, a query or a fragment. Android now skips the Google Services plugin when its local configuration is absent. It uses the DuitSense label, disables Android app backup, and denies cleartext traffic in release. The offline error screen scrolls within the safe area so Retry and Sign out stay accessible in short landscape windows.

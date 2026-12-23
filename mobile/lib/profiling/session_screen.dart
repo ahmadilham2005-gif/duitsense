@@ -1,3 +1,5 @@
+import '../brand.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -150,7 +152,19 @@ class _SessionScreenState extends State<SessionScreen> {
   @override
   Widget build(BuildContext context) => switch (page) {
     _Page.loading => const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
+      body: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Brand(size: 88),
+              SizedBox(height: 24),
+              CircularProgressIndicator(),
+            ],
+          ),
+        ),
+      ),
     ),
     _Page.login => LoginScreen(
       notice: notice,

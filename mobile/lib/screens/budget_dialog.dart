@@ -74,6 +74,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
+        icon: Icon(
+          bill ? Icons.calendar_month_outlined : Icons.receipt_long_outlined,
+        ),
         title: Text(
           payment != null
               ? 'Record payment?'

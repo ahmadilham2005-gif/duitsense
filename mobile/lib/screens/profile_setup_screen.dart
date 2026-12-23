@@ -180,6 +180,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: CircleAvatar(
+                            radius: 24,
+                            child: Icon(Icons.account_balance_wallet_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
                         Text(
                           'Tell us about this pay cycle so we can work out how much you can spend each day.',
                           style: text.bodyMedium,
