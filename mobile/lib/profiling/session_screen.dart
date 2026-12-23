@@ -137,6 +137,7 @@ class _SessionScreenState extends State<SessionScreen> {
       onLogout: _logout,
     ),
     _Page.home => DashboardScreen(
+      api: demo ? null : api,
       data: profile!,
       name: name,
       onLogout: _logout,

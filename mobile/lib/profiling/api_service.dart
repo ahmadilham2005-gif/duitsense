@@ -77,6 +77,8 @@ class ApiService {
     }
   }
 
+  Future<Json> budget(String path, Json data) =>
+      _request("POST", "/budget/$path", body: data);
   Future<Json> insights() => _request('GET', '/insights');
   Future<Json> saveCycle(Json data, {int? id}) => id == null
       ? _request('POST', '/profile/cycle', body: data)

@@ -26,7 +26,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final _incomeCtrl = TextEditingController();
   final _openingCtrl = TextEditingController();
   final _savingsCtrl = TextEditingController(text: '0');
-  final _bufferCtrl = TextEditingController(text: '10');
+  final _bufferCtrl = TextEditingController(text: '5');
   final _startCtrl = TextEditingController();
   final _paydayCtrl = TextEditingController();
 
