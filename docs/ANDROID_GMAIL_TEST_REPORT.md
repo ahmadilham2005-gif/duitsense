@@ -30,13 +30,27 @@ The signature check was on the earlier APK. The new build was not tested on a de
 
 The Android emulator showed the approved Gmail connection and populated previews for Test Cafe (RM2.00, Food, email text) and Test Shop (RM45.00, Shopping, PDF), both dated 2026-12-23. The tester reported PDF success. Earlier PNG recognition failed. The current scope skips PNGs. Device verification of JPEG, WebP and scanned PDFs remains open.
 
-| Owner | Check before review | Expected evidence |
+### Android manual checklist
+
+Arif reported all ten scenarios passed on 24 December 2026. These are tester-reported results. The exact APK revision was not recorded.
+
+| ID | Scenario | Result |
 |---|---|---|
-| Android | Cancel sign-in, deny Gmail, disconnect, reconnect and retry offline | No unintended save. Clear recovery or retry. |
-| Android | Scan a PNG-only message alongside a supported PDF | PNG ignored, PDF visible, no PNG error or debug counters |
-| Android | Edit one synthetic receipt in the active cycle, confirm, rescan and retry | One GMAIL expense with the confirmed amount and category. Duplicate rejected. |
-| Android | Refresh, restart, switch account and check alerts | Correct balance, remaining limit and applicable alerts persist. No cross-account records. |
-| iOS teammate | Test existing iOS OAuth, PDF preview, edit and save, manual expense and alerts | Existing sign-in and expense flows still work. Record device, build and outcome without mailbox content. |
+| T01 | Edit amount and category before confirmation | PASS |
+| T02 | Save once and verify the balance deduction | PASS |
+| T03 | Retry the same receipt without a second deduction | PASS |
+| T04 | Verify expenses and balance after restart | PASS |
+| T05 | Disconnect and reconnect Gmail without losing saved expenses | PASS |
+| T06 | Cancel Google authentication without crashing or saving | PASS |
+| T07 | Ignore the PNG attachment without an error | PASS |
+| T08 | Recover from an offline scan after reconnecting | PASS |
+| T09 | Keep expense histories separate across accounts | PASS |
+| T10 | Trigger the spending alert without duplicates | PASS |
+
+### Remaining device coverage
+
+- Android — explicit Gmail permission denial was not separately confirmed. JPEG, WebP and scanned PDF OCR were outside the ten scenarios.
+- iOS — verify existing OAuth, PDF preview, edit and save, manual expenses and alerts on a native build. Record the device, build and outcome without mailbox content.
 
 ## Reproduce
 
