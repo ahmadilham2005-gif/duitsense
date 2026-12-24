@@ -47,12 +47,7 @@ class ApiService {
     await _storage.delete(key: _key);
   }
 
-  Future<void> authenticate(
-    String? name,
-    String email,
-    String password, [
-    String? code,
-  ]) async {
+  Future<void> authenticate(String? name, String email, String password) async {
     final registration = name != null;
     final result = await _request(
       'POST',
@@ -61,7 +56,6 @@ class ApiService {
         if (registration) 'display_name': name,
         'email': email,
         'password': password,
-        'code': ?code,
       },
       signedIn: false,
     );
@@ -169,15 +163,12 @@ class ApiService {
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',
-          428 => 'Enter your authenticator code.',
           429 => 'Too many attempts. Wait five minutes.',
           503 when path.startsWith('/settings/') =>
             'This server needs an encryption key.',
           413 => 'The selected file is too large.',
-          403 when path == '/auth/login' =>
-            'Check your authenticator code or wait for a new one.',
           403 when path.startsWith('/settings/') =>
-            'Check the password, code or account ownership.',
+            'Check the password or account ownership.',
           409 when path == '/settings/categories' =>
             'That category name is already in use.',
           403 when path == '/auth/me' => 'Check your current password.',

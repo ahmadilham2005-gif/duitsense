@@ -1,5 +1,5 @@
 import psycopg
-from .factors import issue, thumbnail, check_code
+from .factors import issue, thumbnail
 from fastapi import Request, APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -14,7 +14,6 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
 class LoginRequest(BaseModel):
-    code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
     email: EmailStr
     password: str = Field(min_length=1, max_length=72)
 
@@ -79,14 +78,12 @@ def login(body: LoginRequest):
 
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT user_id, password_hash, display_name,otp_secret FROM app_user WHERE email = %s FOR UPDATE",
+            "SELECT user_id, password_hash, display_name FROM app_user WHERE email = %s FOR UPDATE",
             (email,),
         )
         row = cur.fetchone()
         if row is None or not verify_password(body.password, row[1]):
             raise HTTPException(401, "Incorrect email or password.")
-        if row[3]:
-            check_code(cur, row[0], row[3], body.code)
         return TokenResponse(
             access_token=issue(cur, row[0]), user_id=row[0], display_name=row[2]
         )
@@ -96,7 +93,7 @@ def login(body: LoginRequest):
 def me(user_id: int = Depends(get_current_user_id)):
     with get_connection() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT user_id, email, display_name, phone, occupation,avatar,otp_secret IS NOT NULL FROM app_user WHERE user_id = %s",
+            "SELECT user_id, email, display_name, phone, occupation, avatar FROM app_user WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
@@ -109,7 +106,6 @@ def me(user_id: int = Depends(get_current_user_id)):
         "phone": row[3],
         "occupation": row[4],
         "avatar": row[5],
-        "mfa": row[6],
     }
 
 

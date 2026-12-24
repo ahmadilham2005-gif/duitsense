@@ -25,23 +25,15 @@ Future<void> tools(
   final result = await Navigator.push<String>(
     context,
     MaterialPageRoute(
-      builder: (_) =>
-          AccountTools(home.api!, home.account, section, profile: home.data),
+      builder: (_) => AccountTools(home.api!, section, profile: home.data),
     ),
   );
   if (result != null && context.mounted) Navigator.pop(context, result);
 }
 
 class AccountTools extends StatefulWidget {
-  const AccountTools(
-    this.api,
-    this.account,
-    this.section, {
-    super.key,
-    this.profile,
-  });
+  const AccountTools(this.api, this.section, {super.key, this.profile});
   final ApiService api;
-  final Json account;
   final Profile? profile;
   final String section;
   @override
@@ -67,7 +59,6 @@ const categoryColours = [
 
 class _AccountToolsState extends State<AccountTools> {
   ApiService get api => widget.api;
-  bool get mfa => widget.account['mfa'] == true;
   final message = TextEditingController();
   bool busy = false;
   bool changed = false;
@@ -143,14 +134,9 @@ class _AccountToolsState extends State<AccountTools> {
         false;
   }
 
-  Future<Json?> approval(
-    String title, {
-    bool otp = false,
-    String? setup,
-    String? phrase,
-  }) async {
+  Future<Json?> approval(String title, {String? phrase}) async {
     if (!mounted) return null;
-    String password = '', code = '', typed = '';
+    String password = '', typed = '';
     return showDialog<Json>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -160,15 +146,6 @@ class _AccountToolsState extends State<AccountTools> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (setup != null) ...[
-                  Text(
-                    tr(
-                      'Enter this key in your authenticator. Keep it private and store it securely for recovery.',
-                    ),
-                  ),
-                  SelectableText(setup),
-                  const SizedBox(height: 12),
-                ],
                 TextField(
                   obscureText: true,
                   enableSuggestions: false,
@@ -178,15 +155,6 @@ class _AccountToolsState extends State<AccountTools> {
                   ),
                   onChanged: (v) => update(() => password = v),
                 ),
-                if (otp)
-                  TextField(
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: InputDecoration(
-                      labelText: tr('Authenticator code'),
-                    ),
-                    onChanged: (v) => update(() => code = v),
-                  ),
                 if (phrase != null)
                   TextField(
                     autocorrect: false,
@@ -204,15 +172,9 @@ class _AccountToolsState extends State<AccountTools> {
               child: Text(tr('Cancel')),
             ),
             TextButton(
-              onPressed:
-                  password.isEmpty ||
-                      otp && code.length != 6 ||
-                      phrase != null && typed != phrase
+              onPressed: password.isEmpty || phrase != null && typed != phrase
                   ? null
-                  : () => Navigator.pop(ctx, {
-                      'password': password,
-                      if (otp) 'code': code,
-                    }),
+                  : () => Navigator.pop(ctx, {'password': password}),
               child: Text(tr('Confirm')),
             ),
           ],
@@ -221,34 +183,9 @@ class _AccountToolsState extends State<AccountTools> {
     );
   }
 
-  Future<void> factor() async {
-    final credentials = await approval(
-      mfa ? 'Disable two-factor sign-in' : 'Set up two-factor sign-in',
-      otp: mfa,
-    );
-    if (credentials == null) return;
-    if (mfa) {
-      await api.settings('factor/disable', body: credentials);
-    } else {
-      final result = await api.settings('factor/start', body: credentials);
-      final verify = await approval(
-        'Verify your authenticator',
-        otp: true,
-        setup: result['key'],
-      );
-      if (verify == null) return;
-      await api.settings('factor/enable', body: verify);
-    }
-    done('refresh');
-  }
-
   Future<void> erase(String action, String title, String detail) async {
     if (!await confirm(title, detail, 'Continue')) return;
-    final credentials = await approval(
-      title,
-      otp: mfa,
-      phrase: action.toUpperCase(),
-    );
+    final credentials = await approval(title, phrase: action.toUpperCase());
     if (credentials == null) return;
     await api.settings('erase', body: {...credentials, 'confirm': action});
     if (action == 'account') {
@@ -298,11 +235,7 @@ class _AccountToolsState extends State<AccountTools> {
       )) {
         return;
       }
-      final credentials = await approval(
-        'Restore backup',
-        otp: mfa,
-        phrase: 'RESTORE',
-      );
+      final credentials = await approval('Restore backup', phrase: 'RESTORE');
       if (credentials == null) return;
       await api.settings(path, body: {...payload, 'approval': credentials});
     } else {
@@ -478,13 +411,6 @@ class _AccountToolsState extends State<AccountTools> {
       tr(
         'Uses your device passcode or biometrics. Enabled locks also apply when the app restarts.',
       ),
-    ),
-    tile(
-      Icons.security,
-      mfa ? 'Disable two-factor sign-in' : 'Set up two-factor sign-in',
-      factor,
-      detail:
-          'Uses an authenticator app. Changing this signs out other sessions.',
     ),
     const SizedBox(height: 18),
     Text(tr('Active sessions'), style: Theme.of(context).textTheme.titleMedium),

@@ -147,8 +147,8 @@ def dashboard(cur, user_id, cycle, *, today=None):
     )
     expenses = cur.fetchall()
     cur.execute(
-        """SELECT coalesce(sum(amount),0) AS received FROM income_entry
-           WHERE user_id=%s AND cycle_id=%s AND received_on BETWEEN %s AND %s""",
+        """SELECT coalesce(sum(amount),0) AS received FROM income_entries
+           WHERE user_id=%s AND cycle_id=%s AND received_date BETWEEN %s AND %s""",
         (user_id, cycle["cycle_id"], cycle["start_date"], today),
     )
     cycle = {**cycle, "received": cur.fetchone()["received"]}

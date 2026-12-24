@@ -209,7 +209,7 @@ def income(body: Income, db: Session):
     if body.fingerprint:
         claim_receipt(cur, uid, body.fingerprint)
     cur.execute(
-        """INSERT INTO income_entry(user_id,cycle_id,received_on,payer,amount,source)
+        """INSERT INTO income_entries(user_id,cycle_id,received_date,income_type,amount,source)
            VALUES (%s,%s,%s,%s,%s,%s)""",
         (uid, body.cycle_id, body.received_on, body.payer, body.amount,
          "GMAIL" if body.fingerprint else "MANUAL"),

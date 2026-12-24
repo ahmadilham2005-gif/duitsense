@@ -12,4 +12,8 @@ def get_connection() -> psycopg.Connection:
     url = os.getenv("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL is not set in .env")
-    return psycopg.connect(url)
+    conn = psycopg.connect(url)
+    # The dual-account installation shadows legacy tables for this transaction.
+    # PostgreSQL ignores absent schemas on a standard fresh install.
+    conn.execute("SET LOCAL search_path = duitsense, public")
+    return conn

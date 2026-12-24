@@ -48,11 +48,10 @@ void main() {
     addTearDown(() => display.load(null));
     final api = FakeAccount();
     addTearDown(api.close);
-    await t.pumpWidget(
-      MaterialApp(home: AccountTools(api, const {}, 'security')),
-    );
+    await t.pumpWidget(MaterialApp(home: AccountTools(api, 'security')));
     await t.pumpAndSettle();
     expect(find.text('Privasi dan keselamatan'), findsOneWidget);
+    expect(find.text("Aktifkan pengesahan dua faktor"), findsNothing);
     await t.scrollUntilVisible(
       find.text('Padam akaun'),
       120,
@@ -68,9 +67,7 @@ void main() {
   testWidgets('Category editor saves name and appearance', (t) async {
     final api = FakeAccount();
     addTearDown(api.close);
-    await t.pumpWidget(
-      MaterialApp(home: AccountTools(api, const {}, 'categories')),
-    );
+    await t.pumpWidget(MaterialApp(home: AccountTools(api, 'categories')));
     await t.pumpAndSettle();
     await t.tap(find.text('Add category'));
     await t.pumpAndSettle();
