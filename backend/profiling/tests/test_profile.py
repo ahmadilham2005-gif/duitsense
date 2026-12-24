@@ -139,6 +139,11 @@ def database(monkeypatch):
     try:
         with connect() as db:
             db.execute((HERE / "schema.sql").read_text())
+            db.execute(
+                (HERE.parents[1] / "database/postgres/006_settings.sql")
+                .read_text()
+                .replace("public.", name + ".")
+            )
             ddl = (HERE.parent / "user_profile.sql").read_text()
             ddl = ddl.replace("public.", name + ".").replace(
                 ", anon, authenticated", ""
@@ -405,9 +410,15 @@ def test_research_and_setup(database, tmp_path):
 
 
 @pytest.mark.parametrize("prefix", ["/notifications", "/api/v1/notifications"])
-def test_alert_ownership(prefix, monkeypatch):
+def test_alert_ownership(prefix, monkeypatch, database):
     monkeypatch.setattr(security, "JWT_SECRET", secrets.token_hex(32))
     with TestClient(app) as api:
+        token = api.post(
+            "/api/v1/auth/register",
+            json=dict(
+                display_name="A", email="test@example.org", password="test-password"
+            ),
+        ).json()["access_token"]
         for method, suffix, body in [
             ("GET", "", None),
             ("POST", "/check", None),
@@ -416,7 +427,7 @@ def test_alert_ownership(prefix, monkeypatch):
         ]:
             url = f"{prefix}/7{suffix}"
             assert api.request(method, url, json=body).status_code == 401
-            headers = {"Authorization": "Bearer " + security.create_token(8)}
+            headers = {"Authorization": "Bearer " + token}
             assert (
                 api.request(method, url, json=body, headers=headers).status_code == 403
             )

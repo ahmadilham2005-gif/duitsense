@@ -1,3 +1,6 @@
+import '../screens/account_tools.dart';
+import '../language.dart';
+import '../preferences.dart';
 import '../glass.dart';
 
 import 'dart:async';
@@ -25,6 +28,7 @@ class _SessionScreenState extends State<SessionScreen> {
   late final api = widget.service ?? ApiService();
   _Page page = _Page.loading;
   Profile? profile;
+  Json account = {};
   String name = '';
   String? notice;
   bool demo = false;
@@ -88,6 +92,9 @@ class _SessionScreenState extends State<SessionScreen> {
       final me = await api.me();
       if (!mounted) return;
       userId = me['user_id'] as int?;
+      account = me;
+      await display.load(userId);
+      if (!mounted) return;
       name = me['display_name'] as String? ?? 'there';
       try {
         profile = Profile.fromJson(await api.insights());
@@ -103,7 +110,7 @@ class _SessionScreenState extends State<SessionScreen> {
               if (!mounted || userId != uid || page != _Page.home) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: const Text('New DuitSense alert'),
+                  content: Text(tr('New DuitSense alert')),
                   action: SnackBarAction(label: 'View', onPressed: openAlerts),
                 ),
               );
@@ -139,11 +146,20 @@ class _SessionScreenState extends State<SessionScreen> {
     name = '';
     try {
       userId = null;
+      account = {};
+      await display.load(null);
       alertOpens = 0;
       if (!demo) {
         try {
           await push.stop(api);
         } finally {
+          if (message == null) {
+            try {
+              await api.settings('logout', body: {});
+            } on ApiError {
+              /* Always remove the local token, including offline. */
+            }
+          }
           await api.logout();
         }
       }
@@ -187,7 +203,39 @@ class _SessionScreenState extends State<SessionScreen> {
           _Page.login => LoginScreen(
             notice: notice,
             onLogin: (name, email, password) async {
-              await api.authenticate(name, email, password);
+              try {
+                await api.authenticate(name, email, password);
+              } on ApiError catch (e) {
+                if (e.status != 428 || !context.mounted) rethrow;
+                String value = '';
+                final code = await showDialog<String>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text(tr('Two-factor sign-in')),
+                    content: TextField(
+                      autofocus: true,
+                      maxLength: 6,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: tr('Authenticator code'),
+                      ),
+                      onChanged: (v) => value = v,
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: Text(tr('Cancel')),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, value),
+                        child: Text(tr('Verify')),
+                      ),
+                    ],
+                  ),
+                );
+                if (code == null || !mounted) return;
+                await api.authenticate(name, email, password, code);
+              }
               if (mounted) await _load();
             },
             onDemo: () {
@@ -198,6 +246,15 @@ class _SessionScreenState extends State<SessionScreen> {
             },
           ),
           _Page.setup => ProfileSetupScreen(
+            onData: () async {
+              final result = await Navigator.push<String>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AccountTools(api, account, 'data'),
+                ),
+              );
+              if (mounted && result == 'refresh') await _load();
+            },
             onSave: (data) async {
               await api.saveCycle(data);
               if (mounted) await _load();
@@ -208,6 +265,7 @@ class _SessionScreenState extends State<SessionScreen> {
           _Page.home => DashboardScreen(
             api: demo ? null : api,
             data: profile!,
+            account: account,
             userId: userId,
             alertOpens: alertOpens,
             name: name,
@@ -224,15 +282,12 @@ class _SessionScreenState extends State<SessionScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(notice!, textAlign: TextAlign.center),
+                      Text(tr(notice!), textAlign: TextAlign.center),
                       const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: _load,
-                        child: const Text('Retry'),
-                      ),
+                      FilledButton(onPressed: _load, child: Text(tr('Retry'))),
                       TextButton(
                         onPressed: _logout,
-                        child: const Text('Sign out'),
+                        child: Text(tr('Sign out')),
                       ),
                     ],
                   ),

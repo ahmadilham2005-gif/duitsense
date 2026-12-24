@@ -1,3 +1,7 @@
+import 'account_tools.dart' show categoryIcons, categoryColours;
+import '../language.dart';
+import '../preferences.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../glass.dart';
@@ -29,6 +33,49 @@ class _BudgetDialogState extends State<BudgetDialog> {
   bool saving = false;
   String? error;
 
+  final categoryInput = TextEditingController();
+  @override
+  void dispose() {
+    categoryInput.dispose();
+    super.dispose();
+  }
+
+  Future<void> chooseCategory() async {
+    try {
+      final result = await widget.api.settings('categories');
+      if (!mounted) return;
+      final items = (result['items'] as List).cast<Json>().where(
+        (item) => item['archived'] == false,
+      );
+      final selection = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              if (items.isEmpty)
+                ListTile(title: Text(tr('Type a category to create it.'))),
+              for (final item in items)
+                ListTile(
+                  leading: Icon(
+                    categoryIcons[item['icon']],
+                    color: categoryColours[item['colour']],
+                  ),
+                  title: Text(item['name']),
+                  onTap: () => Navigator.pop(ctx, item['name']),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (mounted && selection != null) {
+        setState(() => categoryInput.text = name = selection);
+      }
+    } on ApiError catch (e) {
+      if (mounted) setState(() => error = e.message);
+    }
+  }
+
   Future<void> save() async {
     if (saving || !form.currentState!.validate()) return;
     setState(() {
@@ -54,6 +101,8 @@ class _BudgetDialogState extends State<BudgetDialog> {
             'frequency': frequency,
           } else ...{
             'category': name,
+            if ((display.values['payment'] ?? '') != '')
+              'payment_method': display.values['payment'],
             'expense_date': iso(day),
           },
         },
@@ -81,10 +130,10 @@ class _BudgetDialogState extends State<BudgetDialog> {
         ),
         title: Text(
           payment != null
-              ? 'Record payment?'
+              ? tr('Record payment?')
               : bill
-              ? 'Add bill'
-              : 'Add expense',
+              ? tr('Add bill')
+              : tr('Add expense'),
         ),
         content: SingleChildScrollView(
           child: Form(
@@ -94,22 +143,32 @@ class _BudgetDialogState extends State<BudgetDialog> {
               children: [
                 if (payment != null)
                   Text(
-                    "${payment['name']} · ${rm(payment['amount_cents'])}\nDue ${payment['due_date']}\nThis records a payment you already made.",
+                    tr(
+                      "${payment['name']} · ${rm(payment['amount_cents'])}\nDue ${payment['due_date']}\nThis records a payment you already made.",
+                    ),
                   )
                 else ...[
                   TextFormField(
                     enabled: !saving,
+                    controller: categoryInput,
                     maxLength: bill ? 100 : 50,
                     decoration: InputDecoration(
-                      labelText: bill ? 'Bill name' : 'Category',
+                      suffixIcon: bill
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.expand_more),
+                              tooltip: tr('Category'),
+                              onPressed: saving ? null : chooseCategory,
+                            ),
+                      labelText: bill ? tr('Bill name') : tr('Category'),
                       hintText: bill ? 'Rent' : 'Food',
                     ),
                     onChanged: (v) => name = v.trim(),
-                    validator: (_) => name.isEmpty ? 'Enter a name' : null,
+                    validator: (_) => name.isEmpty ? tr('Enter a name') : null,
                   ),
                   TextFormField(
                     enabled: !saving,
-                    decoration: const InputDecoration(labelText: 'Amount (RM)'),
+                    decoration: InputDecoration(labelText: tr('Amount (RM)')),
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -143,7 +202,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
                             }
                           },
                     child: Text(
-                      "${bill ? 'Due' : 'Spent'} · ${formatDate(day)}",
+                      tr("${bill ? 'Due' : 'Spent'} · ${formatDate(day)}"),
                     ),
                   ),
                   if (bill)
@@ -152,7 +211,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
                       isExpanded: true,
                       items: [
                         for (final f in ['ONCE', 'WEEKLY', 'MONTHLY', 'YEARLY'])
-                          DropdownMenuItem(value: f, child: Text(f)),
+                          DropdownMenuItem(value: f, child: Text(tr(f))),
                       ],
                       onChanged: saving
                           ? null
@@ -161,7 +220,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
                 ],
                 if (error != null)
                   Text(
-                    error!,
+                    tr(error!),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -173,13 +232,13 @@ class _BudgetDialogState extends State<BudgetDialog> {
         actions: [
           TextButton(
             onPressed: saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel')),
           ),
           FilledButton(
             onPressed: saving ? null : save,
             child: saving
                 ? const Orbit(label: 'Saving')
-                : Text(payment != null ? 'Mark paid' : 'Save'),
+                : Text(payment != null ? 'Mark paid' : tr('Save')),
           ),
         ],
       ),

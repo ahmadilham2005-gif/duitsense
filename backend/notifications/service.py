@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -30,9 +30,33 @@ def ringgit(sen: int) -> str:
 
 
 def candidates(cur, uid, plan, prefs):
+    if not prefs.get("enabled", True):
+        return
     today = plan["as_of"]
     limit = plan["safe_daily_limit_cents"]
     spent = plan["non_bill_today_cents"]
+    if datetime.now(MALAYSIA).strftime("%H:%M") >= prefs.get("summary_time", "09:00"):
+        if prefs.get("savings") and plan["forecast_inputs"]["days_remaining"] == 1:
+            yield (
+                "savings",
+                "info",
+                "Payday is tomorrow. Review your protected savings.",
+            )
+        for kind, start, due in [
+            ("weekly", today - timedelta(days=7), today.weekday() == 0),
+            ("monthly", (today - timedelta(days=1)).replace(day=1), today.day == 1),
+        ]:
+            if due and prefs.get(kind):
+                cur.execute(
+                    "SELECT coalesce(sum(amount),0) AS total FROM expense WHERE user_id=%s AND expense_date>=%s AND expense_date<%s",
+                    (uid, start, today),
+                )
+                total = cur.fetchone()["total"]
+                yield (
+                    kind,
+                    "info",
+                    f"{kind.title()} spending from {start} to {today - timedelta(days=1)}: RM{total:.2f}",
+                )
     if prefs.get("limit", True):
         if plan["shortfall"]:
             yield (
@@ -49,7 +73,7 @@ def candidates(cur, uid, plan, prefs):
                     f"{ringgit(limit)} daily limit."
                 ),
             )
-        elif limit > 0 and spent * 5 >= limit * 4:
+        elif limit > 0 and spent * 100 >= limit * prefs.get("warning_percent", 80):
             yield (
                 "limit",
                 "info",
@@ -58,14 +82,22 @@ def candidates(cur, uid, plan, prefs):
                 ),
             )
 
+    threshold = prefs.get("low_balance_rm", 0) * 100
+    if threshold and plan["spendable_cents"] <= threshold:
+        yield (
+            "balance",
+            "info",
+            f"Your spendable balance is at or below {ringgit(threshold)}.",
+        )
+
     if prefs.get("bills", True):
         cur.execute(
             """SELECT b.name, p.amount, p.due_date FROM bill_payment p
                JOIN bill b USING (bill_id)
                WHERE b.user_id=%s AND b.is_active='Y' AND p.status='UNPAID'
-                 AND p.due_date BETWEEN %s AND %s::date + 3
+                 AND p.due_date BETWEEN %s AND %s::date + %s
                ORDER BY p.due_date, b.bill_id LIMIT 1""",
-            (uid, today, today),
+            (uid, today, today, prefs.get("bill_days", 3)),
         )
         bill = cur.fetchone()
         if bill:

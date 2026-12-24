@@ -93,7 +93,14 @@ void main() {
       expect(find.text(item.$2), findsOneWidget);
       expect(find.text('Review email receipts'), findsNothing);
     }
-    await tester.tap(find.byTooltip('Exit demo'));
+    await tester.tap(find.byTooltip('Profile & settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Exit demo'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Exit demo'));
     await tester.pumpAndSettle();
     expect(find.text('Log in'), findsOneWidget);
   });
@@ -149,6 +156,7 @@ void main() {
           return http.Response('{"access_token":"test"}', 200);
         }
         expect(req.headers['Authorization'], 'Bearer test');
+        if (path.endsWith('/settings/logout')) return http.Response('{}', 200);
         if (path.endsWith('/auth/me')) {
           return http.Response('{"display_name":"Sam"}', 200);
         }
@@ -203,7 +211,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(edited, isTrue);
     expect(find.text('Hi, Sam'), findsOneWidget);
-    await tester.tap(find.byTooltip('Sign out'));
+    await tester.tap(find.byTooltip('Profile & settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Sign out'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(await service.restore(), isFalse);
   });

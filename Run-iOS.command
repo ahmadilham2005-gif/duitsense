@@ -36,6 +36,7 @@ else
   "$py" -m pip install -r backend/requirements.txt
 fi
 export DATABASE_URL="postgresql://postgres@/postgres?host=$tmp&port=19453"
+export DUITSENSE_DATA_KEY=$("$py" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')
 export JWT_SECRET=$("$py" -c 'import secrets; print(secrets.token_hex(48))')
 if command -v initdb >/dev/null && command -v postgres >/dev/null; then
   initdb -U postgres -D "$tmp/data" --locale=C -E UTF8 > "$tmp/init.log"

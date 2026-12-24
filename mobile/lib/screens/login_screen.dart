@@ -1,3 +1,5 @@
+import '../preferences.dart';
+import '../language.dart';
 import '../brand.dart';
 
 import 'dart:convert';
@@ -43,15 +45,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String? _validateEmail(String? v) {
     final value = v?.trim() ?? '';
-    if (value.isEmpty) return 'Enter your email';
+    if (value.isEmpty) return tr('Enter your email');
     final ok = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
     return ok ? null : 'Enter a valid email address';
   }
 
   String? _validatePassword(String? v) {
-    if (v == null || v.isEmpty) return 'Enter your password';
-    if (utf8.encode(v).length > 72) return 'Use at most 72 UTF-8 bytes';
-    if (_isRegister && v.runes.length < 8) return 'Use at least 8 characters';
+    if (v == null || v.isEmpty) return tr('Enter your password');
+    if (utf8.encode(v).length > 72) return tr('Use at most 72 UTF-8 bytes');
+    if (_isRegister && v.runes.length < 8) {
+      return tr('Use at least 8 characters');
+    }
     return null;
   }
 
@@ -68,7 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } on ApiError catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+            .showSnackBar(SnackBar(content: Text(tr(e.message))));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -101,14 +105,44 @@ class _LoginScreenState extends State<LoginScreen> {
                             color: const Color(0xff101936),
                             borderRadius: BorderRadius.circular(26),
                           ),
-                          child: const CustomPaint(
-                            painter: BrandWaves(),
+                          child: CustomPaint(
+                            painter: const BrandWaves(),
                             child: Padding(
                               padding: EdgeInsets.all(20),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Brand(size: 54),
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    children: [
+                                      const Brand(size: 54),
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: const Color(
+                                            0xff42f0c1,
+                                          ),
+                                        ),
+                                        onPressed: _loading
+                                            ? null
+                                            : () {
+                                                display.change(
+                                                  context,
+                                                  'language',
+                                                  display.values['language'] ==
+                                                          'ms'
+                                                      ? 'en'
+                                                      : 'ms',
+                                                );
+                                                setState(() {});
+                                              },
+                                        child: Text(
+                                          display.values['language'] == 'ms'
+                                              ? 'English'
+                                              : 'Bahasa Melayu',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                   SizedBox(height: 12),
                                   Text(
                                     'DuitSense',
@@ -127,13 +161,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 20),
                         Text(
                           _isRegister
-                              ? 'Create an account to plan your money until payday.'
-                              : 'Welcome back. Log in to see today\'s safe limit.',
+                              ? tr(
+                                  'Create an account to plan your money until payday.',
+                                )
+                              : tr(
+                                  'Welcome back. Log in to see today\'s safe limit.',
+                                ),
                           style: text.bodyMedium,
                         ),
                         if (widget.notice != null)
                           Text(
-                            widget.notice!,
+                            tr(widget.notice!),
                             style: TextStyle(color: colors.error),
                           ),
                         const SizedBox(height: 28),
@@ -142,11 +180,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             controller: _nameCtrl,
                             maxLength: 100,
                             textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: 'Name',
-                            ),
+                            decoration: InputDecoration(labelText: tr('Name')),
                             validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Enter your name'
+                                ? tr('Enter your name')
                                 : null,
                           ),
                           const SizedBox(height: 16),
@@ -155,7 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(labelText: 'Email'),
+                          decoration: InputDecoration(labelText: tr('Email')),
                           validator: _validateEmail,
                         ),
                         const SizedBox(height: 16),
@@ -165,11 +201,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           textInputAction: TextInputAction.done,
                           onFieldSubmitted: (_) => _submit(),
                           decoration: InputDecoration(
-                            labelText: 'Password',
+                            labelText: tr('Password'),
                             suffixIcon: IconButton(
                               tooltip: _hidePassword
-                                  ? 'Show password'
-                                  : 'Hide password',
+                                  ? tr('Show password')
+                                  : tr('Hide password'),
                               icon: Icon(
                                 _hidePassword
                                     ? Icons.visibility_outlined
@@ -187,7 +223,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           onPressed: _loading ? null : _submit,
                           child: _loading
                               ? const Orbit(label: 'Authenticating')
-                              : Text(_isRegister ? 'Create account' : 'Log in'),
+                              : Text(
+                                  tr(_isRegister ? 'Create account' : 'Log in'),
+                                ),
                         ),
                         const SizedBox(height: 8),
                         TextButton(
@@ -197,14 +235,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                     setState(() => _isRegister = !_isRegister),
                           child: Text(
                             _isRegister
-                                ? 'Already have an account? Log in'
-                                : 'No account? Register',
+                                ? tr('Already have an account? Log in')
+                                : tr('No account? Register'),
                           ),
                         ),
                         TextButton.icon(
                           onPressed: _loading ? null : widget.onDemo,
                           icon: const Icon(Icons.visibility_outlined),
-                          label: const Text('Explore a read-only demo'),
+                          label: Text(tr('Explore a read-only demo')),
                         ),
                       ],
                     ),

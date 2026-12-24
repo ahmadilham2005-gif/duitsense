@@ -20,6 +20,7 @@ class Action(BaseModel):
 
 
 class Expense(Action):
+    payment_method: str | None = Field(default=None, max_length=40)
     amount: profile.Money = Field(gt=0)
     category: str = Field(min_length=1, max_length=50)
     expense_date: date | None = None
@@ -54,24 +55,47 @@ def check(body, cycle):
         raise HTTPException(409, "Refresh the active cycle.")
 
 
-def record(cur, uid, cycle, day, amount, category, source):
+def record(
+    cur, uid, cycle, day, amount, category, source, merchant=None, payment_method=None
+):
     cur.execute(
-        """SELECT category_id FROM category WHERE (user_id=%s OR user_id IS NULL)
+        """SELECT category_id,archived FROM category WHERE (user_id=%s OR user_id IS NULL)
         AND lower(name)=lower(%s) ORDER BY user_id NULLS LAST,category_id LIMIT 1""",
         (uid, category),
     )
     row = cur.fetchone()
+    if row and row["archived"] and source == "BILL":
+        # A deliberately archived personal label must not block bill payments.
+        row = {"category_id": None}
+    if row and row.get("archived"):
+        raise HTTPException(422, "Choose an active category.")
     if not row:
         cur.execute(
             "INSERT INTO category(user_id,name) VALUES(%s,%s) RETURNING category_id",
             (uid, category),
         )
         row = cur.fetchone()
-    cur.execute(
-        """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source)
-        VALUES (%s,%s,%s,%s,%s,%s)""",
-        (uid, cycle["cycle_id"], day, amount, row["category_id"], source),
+    values = (
+        uid,
+        cycle["cycle_id"],
+        day,
+        amount,
+        row["category_id"],
+        source,
+        payment_method,
     )
+    if merchant:
+        cur.execute(
+            """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,payment_method,merchant)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (*values, merchant),
+        )
+    else:
+        cur.execute(
+            """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,payment_method)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            values,
+        )
     cur.execute("DELETE FROM user_profile WHERE user_id=%s", (uid,))
     return {"amount_cents": cents(amount)}
 
@@ -94,8 +118,16 @@ def expense(body: Expense, db: Session):
     day = body.expense_date or today
     if not cycle["start_date"] <= day <= today:
         raise HTTPException(422, "Use a date in this cycle through today.")
-    source = "GMAIL" if isinstance(body, Receipt) else "MANUAL"
-    return record(cur, uid, cycle, day, body.amount, body.category, source)
+    return record(
+        cur,
+        uid,
+        cycle,
+        day,
+        body.amount,
+        body.category,
+        "GMAIL" if isinstance(body, Receipt) else "MANUAL",
+        payment_method=body.payment_method,
+    )
 
 
 @router.post("/bills", status_code=201)

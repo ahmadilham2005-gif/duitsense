@@ -5,6 +5,7 @@ Run from the backend folder:
 """
 
 from auth.router import router as auth_router
+from auth.settings import router as settings_router
 from budget.router import router as budget_router
 from fastapi import FastAPI
 from notifications.router import router as notifications_router
@@ -22,3 +23,6 @@ app.include_router(profiling_router)
 @app.get("/")
 def health():
     return {"status": "ok"}
+
+
+app.include_router(settings_router)

@@ -9,6 +9,7 @@ import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../language.dart';
 import '../glass.dart';
 
 import '../profiling/api_service.dart';
@@ -351,18 +352,20 @@ class _ReceiptState extends State<ReceiptScreen> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Confirm test inbox'),
+          title: Text(tr('Confirm test inbox')),
           content: Text(
-            'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+            tr(
+              'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Check receipts'),
+              child: Text(tr('Check receipts')),
             ),
           ],
         ),
@@ -482,10 +485,10 @@ class _ReceiptState extends State<ReceiptScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Review receipts'),
+      title: Text(tr('Review receipts')),
       actions: [
         if (busy)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(right: 16),
             child: Center(child: Orbit(label: 'Processing receipts')),
           ),
@@ -499,7 +502,7 @@ class _ReceiptState extends State<ReceiptScreen> {
             GlassPanel(
               child: ListTile(
                 leading: const Icon(Icons.mark_email_read_outlined),
-                title: Text(notice),
+                title: Text(tr(notice)),
                 subtitle: const Text(
                   'Optional read-only Gmail access finds payment emails from the last '
                   '30 days. Review before saving. Skip bills already recorded. '
@@ -510,12 +513,12 @@ class _ReceiptState extends State<ReceiptScreen> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: busy ? null : connect,
-              child: Text(connected ? 'Scan again' : 'Connect test Gmail'),
+              child: Text(tr(connected ? 'Scan again' : 'Connect test Gmail')),
             ),
             if (connected || _initialization != null)
               TextButton(
                 onPressed: busy ? null : disconnect,
-                child: const Text('Disconnect Gmail'),
+                child: Text(tr('Disconnect Gmail')),
               ),
             for (final row in rows)
               GlassPanel(
@@ -590,7 +593,7 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
               onPressed: widget.busy
                   ? null
                   : () => setState(() => editing = true),
-              child: const Text('Edit details'),
+              child: Text(tr('Edit details')),
             ),
             FilledButton(
               onPressed: widget.busy
@@ -611,7 +614,7 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
                         'date': day,
                       });
                     },
-              child: const Text('Confirm and save expense'),
+              child: Text(tr('Confirm and save expense')),
             ),
           ],
         ] else ...[
@@ -655,7 +658,7 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
                       setState(() => editing = false);
                     }
                   },
-            child: const Text('Review changes'),
+            child: Text(tr('Review changes')),
           ),
         ],
       ],

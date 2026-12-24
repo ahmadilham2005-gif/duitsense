@@ -37,12 +37,22 @@ class ApiService {
     return _token != null;
   }
 
+  Future<Json> settings(String path, {Json? body, String? method}) => _request(
+    method ?? (body == null ? 'GET' : 'POST'),
+    '/settings/$path',
+    body: body,
+  );
   Future<void> logout() async {
     _token = null;
     await _storage.delete(key: _key);
   }
 
-  Future<void> authenticate(String? name, String email, String password) async {
+  Future<void> authenticate(
+    String? name,
+    String email,
+    String password, [
+    String? code,
+  ]) async {
     final registration = name != null;
     final result = await _request(
       'POST',
@@ -51,6 +61,7 @@ class ApiService {
         if (registration) 'display_name': name,
         'email': email,
         'password': password,
+        'code': ?code,
       },
       signedIn: false,
     );
@@ -68,6 +79,9 @@ class ApiService {
     _token = token;
   }
 
+  Future<Json> updateProfile(Json data) =>
+      _request('PUT', '/auth/me', body: data);
+  Future<Json> expenses() => _request('GET', '/auth/expenses');
   Future<Json> me() => _request('GET', '/auth/me');
 
   Future<Json> checkAlerts(int id) =>
@@ -155,6 +169,19 @@ class ApiService {
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',
+          428 => 'Enter your authenticator code.',
+          429 => 'Too many attempts. Wait five minutes.',
+          503 when path.startsWith('/settings/') =>
+            'This server needs an encryption key.',
+          413 => 'The selected file is too large.',
+          403 when path == '/auth/login' =>
+            'Check your authenticator code or wait for a new one.',
+          403 when path.startsWith('/settings/') =>
+            'Check the password, code or account ownership.',
+          409 when path == '/settings/categories' =>
+            'That category name is already in use.',
+          403 when path == '/auth/me' => 'Check your current password.',
+          409 when path == '/auth/me' => 'Email already in use.',
           409 when path == '/budget/receipts' =>
             'Already imported or cycle changed. Refresh to check.',
           409 when !signedIn =>

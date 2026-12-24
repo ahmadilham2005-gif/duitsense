@@ -6,3 +6,5 @@
 \ir 001_safe_daily_limit_view.sql
 \ir 002_notifications_forecasts.sql
 \ir 004_import.sql
+\ir 005_profile.sql
+\ir 006_settings.sql

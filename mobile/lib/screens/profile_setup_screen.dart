@@ -1,3 +1,5 @@
+import '../language.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../glass.dart';
@@ -12,12 +14,13 @@ class ProfileSetupScreen extends StatefulWidget {
     required this.onSave,
     required this.onExpired,
     this.onLogout,
+    this.onData,
     this.cycle,
   });
   final Json? cycle;
   final Future<void> Function(Json) onSave;
   final VoidCallback onExpired;
-  final VoidCallback? onLogout;
+  final VoidCallback? onLogout, onData;
 
   @override
   State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
@@ -93,7 +96,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   String? _money(String? v) {
     if (!RegExp(r'^[0-9]{1,8}(?:[.][0-9]{1,2})?$').hasMatch((v ?? '').trim())) {
-      return 'Enter a non-negative RM amount with up to 2 decimals';
+      return tr('Enter a non-negative RM amount with up to 2 decimals');
     }
     return null;
   }
@@ -103,25 +106,25 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     if (base != null) return base;
     final opening = double.tryParse(_openingCtrl.text.trim());
     if (opening != null && double.parse(v!.trim()) > opening) {
-      return 'Savings cannot be more than your opening balance';
+      return tr('Savings cannot be more than your opening balance');
     }
     return null;
   }
 
   String? _buffer(String? v) {
     if (!RegExp(r'^[0-9]{1,2}$').hasMatch((v ?? '').trim())) {
-      return 'Use a whole number from 0 to 50';
+      return tr('Use a whole number from 0 to 50');
     }
     final value = int.parse(v!.trim());
 
-    if (value < 0 || value > 50) return 'Use a value from 0 to 50';
+    if (value < 0 || value > 50) return tr('Use a value from 0 to 50');
     return null;
   }
 
   String? _payday(String? v) {
-    if (_nextPayday == null) return 'Pick your next payday';
+    if (_nextPayday == null) return tr('Pick your next payday');
     if (!_nextPayday!.isAfter(todayMY())) {
-      return 'Payday must be after today';
+      return tr('Payday must be after today');
     }
     return null;
   }
@@ -143,7 +146,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       if (!mounted) return;
       if (e.status == 401) return widget.onExpired();
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+          .showSnackBar(SnackBar(content: Text(tr(e.message))));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -158,12 +161,20 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            widget.cycle == null ? 'Set up your allowance' : 'Edit pay cycle',
+            widget.cycle == null
+                ? tr('Set up your allowance')
+                : tr('Edit pay cycle'),
           ),
           actions: [
+            if (widget.onData != null)
+              IconButton(
+                tooltip: tr('Data management'),
+                onPressed: _saving ? null : widget.onData,
+                icon: const Icon(Icons.restore),
+              ),
             if (widget.onLogout != null)
               IconButton(
-                tooltip: 'Sign out',
+                tooltip: tr('Sign out'),
                 onPressed: _saving ? null : widget.onLogout,
                 icon: const Icon(Icons.logout),
               ),
@@ -185,7 +196,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Align(
+                            Align(
                               alignment: Alignment.centerLeft,
                               child: CircleAvatar(
                                 radius: 24,
@@ -196,7 +207,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              'Tell us about this pay cycle so we can work out how much you can spend each day.',
+                              tr(
+                                'Tell us about this pay cycle so we can work out how much you can spend each day.',
+                              ),
                               style: text.bodyMedium,
                             ),
                             const SizedBox(height: 24),
@@ -207,8 +220,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                                     decimal: true,
                                   ),
                               textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Income this cycle',
+                              decoration: InputDecoration(
+                                labelText: tr('Income this cycle'),
                                 prefixText: 'RM ',
                               ),
                               validator: _money,
@@ -221,10 +234,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                                     decimal: true,
                                   ),
                               textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Opening balance',
-                                helperText:
-                                    'Balance at cycle start, including income',
+                              decoration: InputDecoration(
+                                labelText: tr('Opening balance'),
+                                helperText: tr(
+                                  'Balance at cycle start, including income',
+                                ),
                                 prefixText: 'RM ',
                               ),
                               validator: _money,
@@ -236,8 +250,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                               onTap: widget.cycle == null
                                   ? () => _pickDate(isStart: true)
                                   : null,
-                              decoration: const InputDecoration(
-                                labelText: 'Start date',
+                              decoration: InputDecoration(
+                                labelText: tr('Start date'),
                                 suffixIcon: Icon(Icons.calendar_today_outlined),
                               ),
                             ),
@@ -246,8 +260,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                               controller: _paydayCtrl,
                               readOnly: true,
                               onTap: () => _pickDate(isStart: false),
-                              decoration: const InputDecoration(
-                                labelText: 'Next payday',
+                              decoration: InputDecoration(
+                                labelText: tr('Next payday'),
                                 suffixIcon: Icon(Icons.calendar_today_outlined),
                               ),
                               validator: _payday,
@@ -260,10 +274,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                                     decimal: true,
                                   ),
                               textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Protected savings',
-                                helperText:
-                                    'Set aside and never counted as spendable',
+                              decoration: InputDecoration(
+                                labelText: tr('Protected savings'),
+                                helperText: tr(
+                                  'Set aside and never counted as spendable',
+                                ),
                                 prefixText: 'RM ',
                               ),
                               validator: _savings,
@@ -273,10 +288,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                               controller: _bufferCtrl,
                               keyboardType: TextInputType.number,
                               textInputAction: TextInputAction.done,
-                              decoration: const InputDecoration(
-                                labelText: 'Safety buffer',
-                                helperText:
-                                    'Extra cushion for surprises (0 to 50)',
+                              decoration: InputDecoration(
+                                labelText: tr('Safety buffer'),
+                                helperText: tr(
+                                  'Extra cushion for surprises (0 to 50)',
+                                ),
                                 suffixText: '%',
                               ),
                               validator: _buffer,
@@ -288,8 +304,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                                   ? const Orbit(label: 'Saving pay cycle')
                                   : Text(
                                       widget.cycle == null
-                                          ? 'Save and continue'
-                                          : 'Save changes',
+                                          ? tr('Save and continue')
+                                          : tr('Save changes'),
                                     ),
                             ),
                           ],

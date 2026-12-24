@@ -16,7 +16,7 @@ from typing import Annotated
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException, status
+from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 load_dotenv()
@@ -39,17 +39,19 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_token(user_id: int) -> str:
+def create_token(user_id: int, sid: str) -> str:
     if not JWT_SECRET:
         raise RuntimeError("JWT_SECRET is not set in .env")
     payload = {
         "sub": str(user_id),
+        "sid": sid,
         "exp": datetime.now(timezone.utc) + TOKEN_LIFETIME,
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
 def get_current_user_id(
+    request: Request,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> int:
     """Reads 'Authorization: Bearer <token>' and returns the user_id."""
@@ -66,6 +68,17 @@ def get_current_user_id(
             algorithms=[JWT_ALGORITHM],
             options={"require": ["exp", "sub"]},
         )
-        return int(payload["sub"])
+        from .router import get_connection
+
+        uid = int(payload["sub"])
+        sid = payload["sid"]
+        with get_connection() as db:
+            if not db.execute(
+                "SELECT 1 FROM app_session WHERE id=%s AND user_id=%s AND expires_at>now()",
+                (sid, uid),
+            ).fetchone():
+                raise unauthorized
+        request.state.sid = sid
+        return uid
     except (jwt.PyJWTError, KeyError, ValueError):
         raise unauthorized

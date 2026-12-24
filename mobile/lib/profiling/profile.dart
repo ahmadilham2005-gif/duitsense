@@ -57,6 +57,56 @@ class Profile {
   int get days => inputs['days_remaining'];
   int get balance => inputs['current_balance_cents'];
   DateTime get payday => DateTime.parse(cycle['next_payday']);
+  // Use the server's daily scenario rates. Include overdue unpaid bills
+  // and exclude bills falling on or after the selected end date.
+  Json? projection(
+    int? period,
+    String scenario, {
+    bool recurring = true,
+    Map? expected,
+  }) {
+    final base = forecast;
+    if (base == null) return null;
+    final rates = base['scenarios'] as Json;
+    final incomeDay = DateTime.tryParse(expected?['day'] ?? '');
+    final include =
+        incomeDay != null &&
+        expected?['cycle'] == cycle['cycle_id'] &&
+        incomeDay.isAfter(todayMY()) &&
+        incomeDay.isBefore(payday);
+    if (((period == null || period >= days) && recurring && !include) ||
+        rates.values.any((v) => v['daily_spend_cents'] == null)) {
+      return {...base, ...(rates[scenario] as Json), 'period': days};
+    }
+    if (period == null || period > days) period = days;
+    final end = payday.subtract(Duration(days: days - period));
+    final income = include && incomeDay.isBefore(end)
+        ? expected!['amount'] as int
+        : 0;
+    final reserved = bills
+        .where((b) => recurring || (b['frequency'] ?? 'ONCE') == 'ONCE')
+        .where((b) => DateTime.parse(b['due_date']).isBefore(end))
+        .fold<int>(0, (sum, b) => sum + (b['amount_cents'] as int));
+    final estimates = <String, Json>{};
+    for (final rate in rates.entries) {
+      final amount =
+          balance +
+          income -
+          reserved -
+          period * (rate.value['daily_spend_cents'] as int);
+      estimates[rate.key] = {
+        'projected_balance_cents': amount,
+        'will_last': amount >= inputs['protected_savings_cents'],
+      };
+    }
+    return {
+      ...base,
+      ...estimates[scenario]!,
+      'period': period,
+      'scenarios': estimates,
+    };
+  }
+
   String get label => switch (spendingType) {
     'saver' => 'Saver',
     'balanced' => 'Balanced',

@@ -25,6 +25,16 @@ Account = Annotated[int, Depends(owner)]
 
 
 class Preferences(BaseModel):
+    enabled: bool = True
+    weekly: bool = False
+    monthly: bool = False
+    savings: bool = False
+    summary_time: str = Field(
+        default="09:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    )
+    warning_percent: int = Field(default=80, ge=1, le=100)
+    bill_days: int = Field(default=3, ge=0, le=30)
+    low_balance_rm: int = Field(default=0, ge=0, le=1000000)
     limit: bool = True
     bills: bool = True
     forecast: bool = True

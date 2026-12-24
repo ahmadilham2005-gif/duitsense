@@ -1,3 +1,6 @@
+import 'device_lock.dart';
+import 'preferences.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'push_service.dart';
@@ -14,12 +17,31 @@ class DuitSenseApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'DuitSense',
-      debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
-      home: SessionScreen(startup: startup),
+    return ListenableBuilder(
+      listenable: display,
+      builder: (context, _) => MaterialApp(
+        supportedLocales: const [Locale('en'), Locale('ms')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        locale: Locale(display.values['language'] ?? 'en'),
+        themeMode: display.mode,
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(
+              disableAnimations: media.disableAnimations || display.reduced,
+              textScaler: display.larger
+                  ? media.textScaler.clamp(minScaleFactor: 1.15)
+                  : media.textScaler,
+            ),
+            child: DeviceLock(child: child!),
+          );
+        },
+        title: 'DuitSense',
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        home: SessionScreen(startup: startup),
+      ),
     );
   }
 

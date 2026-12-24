@@ -147,7 +147,7 @@ def dashboard(cur, user_id, cycle, *, today=None):
     )
     expenses = cur.fetchall()
     cur.execute(
-        """SELECT b.bill_id,b.name, p.due_date, p.amount FROM bill_payment p
+        """SELECT b.bill_id,b.name,b.frequency, p.due_date, p.amount FROM bill_payment p
            JOIN bill b ON b.bill_id = p.bill_id
            WHERE b.user_id = %s AND b.is_active = 'Y' AND p.status = 'UNPAID'
              AND p.due_date < %s ORDER BY p.due_date, b.name""",
@@ -156,6 +156,7 @@ def dashboard(cur, user_id, cycle, *, today=None):
     bills = [
         {
             "bill_id": b["bill_id"],
+            "frequency": b["frequency"],
             "name": b["name"],
             "due_date": b["due_date"],
             "amount_cents": cents(b["amount"]),

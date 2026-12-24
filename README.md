@@ -14,6 +14,49 @@ flutter run
 
 On the sign-in screen, select **Explore a read-only demo**. It uses sample data and requires no account or backend.
 
+## Profile and settings
+
+Tap your photo or initials at the top right of any dashboard tab. Sign out is at the bottom of Settings. Demo preferences last until you exit the demo.
+
+| Settings | Edit profile | Privacy & security | Data management in Malay |
+| --- | --- | --- | --- |
+| <img src="docs/redesign/settings.png" width="220" alt="Account and financial settings"> | <img src="docs/redesign/profile.png" width="220" alt="Photo and password editor"> | <img src="docs/redesign/security.png" width="220" alt="Device lock and active sessions"> | <img src="docs/redesign/data-ms.png" width="220" alt="Pengurusan data"> |
+
+### Accounts and privacy
+
+- Edit your name, email, phone and occupation. Choose, replace or remove your profile photo. The API saves a square 256 px thumbnail. Enter your current password to save. Leave the new password blank to keep it.
+- **Privacy & security** uses the phone’s biometric or device passcode prompt. Choose immediate locking or a delay of 1, 5 or 15 minutes after leaving the app. A cold start also locks a protected account. The default is Never.
+- To enable two-factor sign-in, enter your password, add the setup key to an authenticator app, then enter its six-digit code. Keep a secure recovery copy of the setup key. There is no email recovery flow. A used code cannot be reused during its 30-second interval.
+- Check session start times and revoke another session. Password changes and two-factor changes revoke other sessions. Revocation blocks subsequent API calls. It does not erase downloaded data or separately registered push installations. Offline sign-out removes the local session but server revocation requires connectivity.
+- **Delete account** permanently deletes the account and associated server records, including feedback. It requires confirmation, the current password and an authenticator code when enabled. Exported copies remain outside the app.
+
+### Financial and display preferences
+
+- Edit the MYR pay cycle, opening balance, income, protected savings and buffer. Create or rename personal categories, choose icons and colours, archive them without deleting history, or restore them. The expense form offers a category picker and uses the selected default payment method for new manual entries.
+- Pick a careful, normal or excessive spending scenario and a 7, 14, 30 or 90 day period, capped at payday. You can exclude recurring obligations or model one future income amount before payday. The amount expires on the selected date and never creates a transaction. These choices change the dashboard estimate only. The normal payday model still drives alerts and the PDF.
+- Pause alerts without losing individual choices. Configure daily limit warnings, a spendable balance threshold, bill lead time and quiet hours. Optional summaries cover the previous week on Monday or previous month on the first day. A savings reminder is available the day before payday. These run on the first eligible alert check after the chosen Malaysia time, subject to quiet hours and an active cycle. Run the notification worker for checks while the app is closed.
+- Choose English or Bahasa Melayu, theme, larger text, reduced motion, whole-ringgit display and spending tips. Hide amounts across dashboard tabs. Forms, exported data and operating system notifications remain separate. Display and forecast preferences are local to this device and account. Some server messages, technical errors and dynamic text remain in English.
+- Feedback is stored in the server’s feedback table for the project team. No external ticket or email is sent.
+
+### Reports, import and recovery
+
+- Share a current-cycle PDF or copy expense CSV for all cycles. Other apps may read clipboard contents. Review email receipts on configured Android and iOS builds.
+- Import UTF-8 CSV with `Date` (YYYY-MM-DD), `MYR`, `Category` and optional `Merchant` and `Source`. The preview shows totals and a sample before confirmation. Imports accept up to 2,000 rows and 1 MB. They skip BILL rows, dates outside the current cycle through today and matching date, amount, category and merchant combinations. Identical legitimate purchases may be skipped.
+- Save an encrypted **.dsbackup** file for the same account and server. It contains cycles, categories, bills, payment history, expenses and receipt fingerprints. It excludes sign-in details, profile photos, alerts and device preferences. The file limit is 12 MB. Preview the counts before replacing financial records. Restoration clears prior alert history. After a reset, open Data management from pay-cycle setup to restore.
+- Clearing history removes expenses, receipt fingerprints, alerts and forecasts and marks bill payments unpaid. Resetting financial data also removes bills, personal categories and cycles. These actions keep your account. Both require typed confirmation and reauthentication.
+
+### Upgrade before deploying
+
+1. Back up the database. Existing PostgreSQL installations need [005_profile.sql](backend/database/postgres/005_profile.sql) followed by [006_settings.sql](backend/database/postgres/006_settings.sql). The fresh installer includes both. The app does not migrate existing databases automatically.
+2. Install the updated backend requirements and set a stable, private `DUITSENSE_DATA_KEY` in addition to `JWT_SECRET`. Generate the key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Store it separately from the database and keep it out of Git. Losing it prevents decryption of existing backups and enrolled authenticator secrets. The local disposable launchers generate temporary keys that last one run.
+3. Deploy the API, then run `flutter pub get` in `mobile` and rebuild the app. Sessions issued before this upgrade require a fresh login. The new authenticated routes live under `/api/v1/settings`. The existing account, budget and notification endpoints remain in use.
+
+### Verification
+
+Flutter analysis reported no issues. After integrating Android Gmail import, all 72 Flutter tests, 35 backend tests and the iOS launcher test passed. Backend tests used a disposable PostgreSQL cluster. The iOS Simulator debug build succeeded before this integration. Screenshots above use synthetic data rendered in Flutter widget tests.
+
+Coverage includes profile photos, category editing, Malay cancellation of account deletion, PDF generation, session revocation, authenticator enrollment and replay rejection, CSV deduplication, backup restoration and permanent deletion of a disposable account. Physical biometrics, native file and share dialogs, Android runtime, live Gmail and live push delivery still need device verification.
+
 ## Run with a local account
 
 ### iPhone simulator on macOS
@@ -40,7 +83,7 @@ python -m pip install -r requirements.txt
 cp -n env.example .env
 ```
 
-In `backend/.env`, set `DATABASE_URL=postgresql:///duitsense_local` and set `JWT_SECRET` to the output of `python -c 'import secrets; print(secrets.token_hex(32))'`. Keep this file private.
+In `backend/.env`, set `DATABASE_URL=postgresql:///duitsense_local` and set `JWT_SECRET` to the output of `python -c 'import secrets; print(secrets.token_hex(32))'`. Set `DUITSENSE_DATA_KEY` as described in [Upgrade before deploying](#upgrade-before-deploying). Keep this file private.
 
 Start the [FastAPI server](http://127.0.0.1:8000/docs) from `backend` with the virtual environment active.
 
