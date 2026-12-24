@@ -26,6 +26,7 @@ String rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
 class Profile {
   Profile.fromJson(Json data)
     : raw = data,
+      received = data['received_cents'] as int? ?? 0,
       cycle = data['cycle'] as Json,
       inputs = data['forecast_inputs'] as Json,
       forecast = data['forecast'] as Json?,
@@ -50,6 +51,7 @@ class Profile {
   final Json raw, cycle, inputs;
   List<Json> rows(String key) => (raw[key] as List? ?? []).cast<Json>();
   bool get modern => raw.containsKey('routine');
+  final int received;
   final Json? forecast;
   final String? spendingType;
   final List<Json> trend, categories, bills;

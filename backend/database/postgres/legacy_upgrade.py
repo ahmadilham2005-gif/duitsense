@@ -10,7 +10,7 @@ def render():
     alerts = (root / "002_notifications_forecasts.sql").read_text()
     alerts = alerts[alerts.index("-- Notification history.") :].replace("COMMIT;", "")
     insights = (
-        (root / "007_insights.sql")
+        (root / "009_insights.sql")
         .read_text()
         .replace("BEGIN;", "")
         .replace("COMMIT;", "")
@@ -49,6 +49,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_occurrence ON public.bill_payment(bill
         + """
 REVOKE ALL ON public.app_session,public.feedback FROM anon,authenticated;
 """
+        + (root / "007_remove_authenticator.sql").read_text()
+        + (root / "008_income.sql").read_text().replace("BEGIN;", "").replace("COMMIT;", "")
         + alerts
         + insights
         + """

@@ -108,8 +108,8 @@ const _malay = <String, String>{
       'Rizab untuk perkara tidak dijangka (0 hingga 50)',
   'Tell us about this pay cycle so we can work out how much you can spend each day.':
       'Masukkan butiran kitaran gaji untuk mengira had belanja harian anda.',
-  'Check the password, code or account ownership.':
-      'Semak kata laluan, kod atau pemilikan akaun.',
+  'Check the password or account ownership.':
+      'Semak kata laluan atau pemilikan akaun.',
   'This server needs an encryption key.':
       'Pelayan ini memerlukan kunci penyulitan.',
   'UTF-8 with Date (YYYY-MM-DD), MYR, Category and optional Merchant. Up to 2,000 rows.': 'UTF-8 dengan Date (YYYY-MM-DD), MYR, Category dan Merchant (pilihan). Maksimum 2,000 baris.',
@@ -123,8 +123,6 @@ const _malay = <String, String>{
       'Pengesahan peranti tidak tersedia atau dibatalkan.',
   'File too large.': 'Fail terlalu besar.',
   'That category name is already in use.': 'Nama kategori itu sudah digunakan.',
-  'Check your authenticator code or wait for a new one.':
-      'Semak kod pengesah atau tunggu kod baharu.',
   'Unknown date': 'Tarikh tidak diketahui',
   'Unknown merchant': 'Peniaga tidak diketahui',
   'Loading alerts': 'Memuatkan amaran',
@@ -305,14 +303,6 @@ const _malay = <String, String>{
   "5 minutes": "5 minit",
   "15 minutes": "15 minit",
   "Uses your device passcode or biometrics. Enabled locks also apply when the app restarts.": "Menggunakan kod laluan atau biometrik peranti. Kunci juga digunakan apabila aplikasi dimulakan semula.",
-  "Set up two-factor sign-in": "Aktifkan pengesahan dua faktor",
-  "Disable two-factor sign-in": "Matikan pengesahan dua faktor",
-  "Uses an authenticator app. Changing this signs out other sessions.":
-      "Menggunakan aplikasi pengesah. Perubahan ini menamatkan sesi lain.",
-  "Authenticator code": "Kod pengesah",
-  "Verify your authenticator": "Sahkan aplikasi pengesah",
-  "Enter this key in your authenticator. Keep it private and store it securely for recovery.": "Masukkan kunci ini dalam aplikasi pengesah. Rahsiakan dan simpan dengan selamat untuk pemulihan.",
-  "Two-factor sign-in": "Pengesahan dua faktor",
   "Verify": "Sahkan",
   "Delete account": "Padam akaun",
   "Delete account?": "Padam akaun?",

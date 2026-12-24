@@ -6,14 +6,13 @@ from io import StringIO
 from typing import Literal
 from uuid import UUID
 
-import pyotp
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from profiling.router import User, today_my, lock_user
 from psycopg.rows import dict_row
 
 from . import router as auth
-from .factors import cipher, decrypt, check_code
+from .factors import cipher, decrypt
 from .security import verify_password
 
 router = APIRouter(prefix="/api/v1/settings")
@@ -21,52 +20,16 @@ router = APIRouter(prefix="/api/v1/settings")
 
 class Confirm(BaseModel):
     password: str = Field(min_length=1, max_length=72)
-    code: str | None = Field(None, pattern=r"^[0-9]{6}$")
 
 
 def require(cur, uid, body):
     cur.execute(
-        "SELECT password_hash,otp_secret,otp_pending FROM app_user WHERE user_id=%s FOR UPDATE",
+        "SELECT password_hash FROM app_user WHERE user_id=%s FOR UPDATE",
         (uid,),
     )
     user = cur.fetchone()
     if not user or not verify_password(body.password, user["password_hash"]):
         raise HTTPException(403, "Check your password.")
-    return user
-
-
-@router.post("/factor/{action}")
-def factor(
-    action: Literal["start", "enable", "disable"],
-    body: Confirm,
-    uid: User,
-    request: Request,
-):
-    with auth.get_connection() as db, db.cursor(row_factory=dict_row) as cur:
-        user = require(cur, uid, body)
-        if bool(user["otp_secret"]) != (action == "disable"):
-            raise HTTPException(409, "Refresh your account.")
-        if action == "start":
-            key = pyotp.random_base32()
-            cur.execute(
-                "UPDATE app_user SET otp_pending=%s WHERE user_id=%s",
-                (cipher().encrypt(key.encode()).decode(), uid),
-            )
-            return {"key": key}
-        token = user["otp_secret"] or user["otp_pending"]
-        if not token:
-            raise HTTPException(422, "Start setup first.")
-        with db.cursor() as raw:
-            check_code(raw, uid, token, body.code)
-        cur.execute(
-            "UPDATE app_user SET otp_secret=%s,otp_pending=NULL WHERE user_id=%s",
-            (token if action == "enable" else None, uid),
-        )
-        cur.execute(
-            "DELETE FROM app_session WHERE user_id=%s AND id<>%s",
-            (uid, request.state.sid),
-        )
-    return {"ok": True}
 
 
 @router.get("/sessions")
@@ -162,11 +125,12 @@ def category(uid: User, body: Category):
 def clear(cur, uid, history=False):
     cur.execute("SELECT to_regclass('v_savings_progress') IS NOT NULL AS ready")
     if cur.fetchone()["ready"]:
-        for table in ["user_insights", "income_entries", "savings_transactions"]:
+        for table in ["user_insights", "savings_transactions"]:
             cur.execute(f"DELETE FROM {table} WHERE user_id=%s", (uid,))
         if not history:
             cur.execute("DELETE FROM savings_goals WHERE user_id=%s", (uid,))
     for table in [
+        "income_entries",
         "expense",
         "receipt_imports",
         "user_profile",
@@ -202,10 +166,7 @@ class Removal(Confirm):
 @router.post("/erase")
 def erase(uid: User, body: Removal):
     with auth.get_connection() as db, db.cursor(row_factory=dict_row) as cur:
-        user = require(cur, uid, body)
-        if user["otp_secret"]:
-            with db.cursor() as raw:
-                check_code(raw, uid, user["otp_secret"], body.code)
+        require(cur, uid, body)
         clear(cur, uid, body.confirm == "history")
         if body.confirm == "account":
             cur.execute("DELETE FROM app_user WHERE user_id=%s", (uid,))
@@ -216,7 +177,8 @@ def erase(uid: User, body: Removal):
 fields = {
     "pay_cycle": "income_amount,opening_balance,protected_savings,buffer_pct,start_date,next_payday,is_active",
     "category": "name,icon,colour,archived",
-    "bill": "name,is_active,amount,frequency,next_due_date",
+    "bill": "name,is_active,amount,frequency,next_due_date,category_name",
+    "income_entries": "cycle_id,amount,income_type,received_date,description,source",
     "bill_payment": "bill_id,due_date,amount,status,paid_on",
     "expense": "cycle_id,category_id,expense_date,amount,source,merchant,payment_method",
     "receipt_imports": "fingerprint",
@@ -231,7 +193,6 @@ def backup_fields(cur):
         **fields,
         "expense": fields["expense"]
         + ",exclude_from_forecast,is_recurring,is_exceptional",
-        "income_entries": "cycle_id,amount,income_type,received_date,description,source",
         "savings_goals": "goal_name,target_amount,target_date,status",
         "savings_transactions": "goal_id,cycle_id,amount,transaction_type,transaction_date",
     }
@@ -293,10 +254,7 @@ def restore(uid: User, body: Restore):
     if not body.approval:
         return summary
     with auth.get_connection() as db, db.cursor(row_factory=dict_row) as cur:
-        user = require(cur, uid, body.approval)
-        if user["otp_secret"]:
-            with db.cursor() as raw:
-                check_code(raw, uid, user["otp_secret"], body.approval.code)
+        require(cur, uid, body.approval)
         clear(cur, uid)
         mapping = {key: {} for key in ids.values()}
         for table, columns in backup_fields(cur).items():
@@ -314,6 +272,8 @@ def restore(uid: User, body: Restore):
                         "is_exceptional",
                     ):
                         row.setdefault(flag, False)
+                if table == "bill":
+                    row.setdefault("category_name", "Bills")
                 row["user_id"] = uid
                 for key in names:
                     if key in mapping and row[key] is not None:

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/dashboard_screen.dart';
+import '../screens/receipt_screen.dart';
 import '../screens/login_screen.dart';
 import '../push_service.dart';
 import '../screens/profile_setup_screen.dart';
@@ -35,6 +36,7 @@ class _SessionScreenState extends State<SessionScreen> {
   final push = PushService();
   int? userId;
   int alertOpens = 0;
+  ReceiptSession receipts = ReceiptSession();
 
   @override
   void initState() {
@@ -121,6 +123,7 @@ class _SessionScreenState extends State<SessionScreen> {
       if (!await api.restore()) return show(_Page.login);
       final me = await api.me();
       if (!mounted) return;
+      if (userId != me['user_id']) receipts = ReceiptSession();
       userId = me['user_id'] as int?;
       account = me;
       await display.load(userId);
@@ -170,6 +173,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   Future<void> _logout([String? message]) async {
     if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
+    receipts = ReceiptSession();
     signingOut = true;
     show(_Page.loading);
     profile = null;
@@ -233,39 +237,7 @@ class _SessionScreenState extends State<SessionScreen> {
           _Page.login => LoginScreen(
             notice: notice,
             onLogin: (name, email, password) async {
-              try {
-                await api.authenticate(name, email, password);
-              } on ApiError catch (e) {
-                if (e.status != 428 || !context.mounted) rethrow;
-                String value = '';
-                final code = await showDialog<String>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: Text(tr('Two-factor sign-in')),
-                    content: TextField(
-                      autofocus: true,
-                      maxLength: 6,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: tr('Authenticator code'),
-                      ),
-                      onChanged: (v) => value = v,
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: Text(tr('Cancel')),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, value),
-                        child: Text(tr('Verify')),
-                      ),
-                    ],
-                  ),
-                );
-                if (code == null || !mounted) return;
-                await api.authenticate(name, email, password, code);
-              }
+              await api.authenticate(name, email, password);
               if (mounted) await _load();
             },
             onDemo: () {
@@ -279,9 +251,7 @@ class _SessionScreenState extends State<SessionScreen> {
             onData: () async {
               final result = await Navigator.push<String>(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => AccountTools(api, account, 'data'),
-                ),
+                MaterialPageRoute(builder: (_) => AccountTools(api, 'data')),
               );
               if (mounted && result == 'refresh') await _load();
             },
@@ -293,6 +263,7 @@ class _SessionScreenState extends State<SessionScreen> {
             onLogout: _logout,
           ),
           _Page.home => DashboardScreen(
+            receiptSession: receipts,
             api: demo ? null : api,
             data: profile!,
             account: account,

@@ -30,9 +30,9 @@ Real-user accuracy and payday shortfall recall remain unmeasured.
 
 Back up the target and inspect account ownership first. Use one path.
 
-- Empty local PostgreSQL 15+ databases use the existing installer. It includes 007.
-- Existing installations with forecasts and notifications referencing app_user and 006 already applied use `backend/database/postgres/007_insights.sql` as owner.
-- The connected dual-account Supabase database already received `duitsense_private_alerts_and_payday_insights` and `align_csv_import_and_reuse_existing_indexes`. Do not run the standard public upgrade there. For an equivalent legacy layout, inspect the SQL printed by `python backend/database/postgres/legacy_upgrade.py` before applying it in a single owner transaction. This renderer assumes the existing singular core, user_profile, the legacy users foreign key on public.forecasts, and the original expense source constraint.
+- Empty local PostgreSQL 15+ databases use the existing installer. It includes 007 through 009.
+- Existing installations with forecasts and notifications referencing app_user and 007 already applied use `008_income.sql` then `009_insights.sql` in backend/database/postgres as owner.
+- The connected dual-account Supabase database already received `duitsense_private_alerts_and_payday_insights` and `align_csv_import_and_reuse_existing_indexes`. The income compatibility update adds bill.category_name and keeps the existing income_entries ledger. Do not run the standard public upgrade there. For an equivalent legacy layout, inspect the SQL printed by `python backend/database/postgres/legacy_upgrade.py` before applying it in a single owner transaction. This renderer assumes the existing singular core, user_profile, the legacy users foreign key on public.forecasts, and the original expense source constraint.
 
 The dual-account deployment resolves notifications, notification_preferences, notification_devices, forecasts and savings_goals from the private duitsense schema. Other tables resolve in public. Both schema ownership and the API's transaction-local search path matter. Use the trusted backend role with access to both schemas. Never ship its credentials to Flutter. Existing legacy users and public namesakes are separate. Direct anon and authenticated access to the six core tables has been removed.
 

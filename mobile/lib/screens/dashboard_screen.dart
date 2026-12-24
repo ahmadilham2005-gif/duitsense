@@ -24,6 +24,7 @@ String dashboardAmount(int cents) => display.values['whole'] == true
     : rm(cents);
 
 class DashboardScreen extends StatefulWidget {
+  final ReceiptSession? receiptSession;
   final Profile data;
   final ApiService? api;
   final String name;
@@ -36,6 +37,7 @@ class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.data,
+    this.receiptSession,
     this.api,
     required this.name,
     this.account = const {},
@@ -120,13 +122,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> entry([Json? payment, bool? isBill]) async {
+  Future<void> entry([Json? payment, bool? isBill, bool income = false]) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => BudgetDialog(
         api: widget.api!,
         profile: widget.data,
+        income: income,
         bill: isBill ?? (tab == 2),
         payment: payment,
       ),
@@ -418,6 +421,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 ),
                               ),
+                            if (widget.api != null && tab == 1)
+                              OutlinedButton.icon(
+                                onPressed: () => entry(null, false, true),
+                                icon: const Icon(Icons.south_west),
+                                label: Text(tr('Add income')),
+                              ),
                             if (hidden && tab != 0)
                               ListTile(
                                 leading: const Icon(
@@ -441,24 +450,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 TextButton.icon(
                                   icon: const Icon(Icons.mail_outline),
                                   label: Text(tr('Review email receipts')),
-                                  onPressed: () async {
-                                    final saved = await Navigator.push<bool>(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => ReceiptScreen(
-                                          widget.api!,
-                                          data.cycle['cycle_id'],
-                                        ),
-                                      ),
-                                    );
-                                    if (mounted && saved == true) {
-                                      widget.onRefresh?.call();
-                                    } else if (mounted && saved == false) {
-                                      widget.onLogout();
-                                    }
-                                  },
+                                  onPressed: () =>
+                                      reviewReceipts(context, widget),
                                 ),
                               if (tab == 1 || tab == 3) ...[
+                                if (tab == 1)
+                                  _Amount(
+                                    'Income received after opening',
+                                    dashboardAmount(data.received),
+                                  ),
+                                if (tab == 3 && !data.modern) _Forecast(data),
                                 if (tab == 3 && data.modern)
                                   _Reports(widget, insightSection),
                                 if (tab == 3) ...[
@@ -529,7 +530,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                     title: Text(b['name']),
                                     subtitle: Text(
-                                      formatDate(DateTime.parse(b['due_date'])),
+                                      "${b['category'] ?? 'Bills'} · ${formatDate(DateTime.parse(b['due_date']))}",
                                     ),
                                     trailing: Text(
                                       dashboardAmount(b['amount_cents']),

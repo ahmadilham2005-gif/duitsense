@@ -1,4 +1,4 @@
--- Apply after 006_settings as database owner. Existing amounts are not rewritten.
+-- Apply after 008_income as database owner. Existing amounts are not rewritten.
 BEGIN;
 ALTER TABLE public.expense
  ADD COLUMN IF NOT EXISTS is_recurring boolean NOT NULL DEFAULT false,
@@ -27,15 +27,6 @@ ALTER TABLE public.forecasts
  ADD COLUMN IF NOT EXISTS prediction_interval jsonb,
  ADD COLUMN IF NOT EXISTS input_revision text;
 CREATE UNIQUE INDEX IF NOT EXISTS forecast_snapshot ON public.forecasts(user_id,cycle_id,as_of_date,model_version);
--- Only additional receipts. The base income is already included in opening_balance.
-CREATE TABLE IF NOT EXISTS public.income_entries (
- income_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
- user_id bigint NOT NULL, cycle_id bigint NOT NULL,
- FOREIGN KEY(user_id,cycle_id) REFERENCES public.pay_cycle(user_id,cycle_id) ON DELETE CASCADE,
- amount numeric(10,2) NOT NULL CHECK(amount>0), income_type text NOT NULL,
- received_date date NOT NULL, description text, source text NOT NULL DEFAULT 'MANUAL',
- created_at timestamptz NOT NULL DEFAULT now());
-CREATE INDEX IF NOT EXISTS income_calendar ON public.income_entries(user_id,cycle_id,received_date);
 CREATE TABLE IF NOT EXISTS public.savings_goals (
  goal_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  user_id bigint NOT NULL REFERENCES public.app_user ON DELETE CASCADE,
@@ -97,33 +88,4 @@ BEGIN
  END LOOP;
  END LOOP;
 END $$;
-CREATE OR REPLACE VIEW public.v_safe_daily_limit WITH (security_invoker = true) AS
-WITH calendar AS (
-    SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS today
-), balances AS (
-    SELECT c.user_id, c.cycle_id, today AS calc_date, c.next_payday,
-           c.opening_balance + COALESCE((SELECT sum(amount) FROM public.income_entries i WHERE i.user_id=c.user_id AND i.cycle_id=c.cycle_id AND i.received_date<=today),0) - COALESCE((
-               SELECT SUM(e.amount) FROM public.expense e
-               WHERE e.user_id=c.user_id AND e.cycle_id=c.cycle_id
-                 AND e.expense_date BETWEEN c.start_date AND today
-           ), 0) AS current_balance,
-           c.protected_savings,
-           COALESCE((
-               SELECT SUM(p.amount) FROM public.bill_payment p
-               JOIN public.bill b USING (bill_id)
-               WHERE b.user_id=c.user_id AND b.is_active='Y'
-                 AND p.status='UNPAID' AND p.due_date < c.next_payday
-           ), 0) AS upcoming_bills,
-           c.buffer_pct, c.next_payday - today AS days_left
-    FROM public.pay_cycle c CROSS JOIN calendar
-    WHERE c.is_active='Y' AND c.start_date <= today AND today < c.next_payday
-), plans AS (
-    SELECT *, floor(greatest(current_balance - protected_savings - upcoming_bills, 0)
-                    * (100 - buffer_pct)) AS spendable_sen
-    FROM balances
-)
-SELECT user_id, cycle_id, calc_date, next_payday, current_balance, protected_savings,
-       upcoming_bills, spendable_sen / 100.0 AS spendable, days_left,
-       trunc(spendable_sen / days_left, 0) / 100.0 AS safe_daily_limit
-FROM plans;
 COMMIT;

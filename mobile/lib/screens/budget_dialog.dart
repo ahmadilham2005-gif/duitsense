@@ -1,3 +1,4 @@
+import '../category_model.dart';
 import 'account_tools.dart' show categoryIcons, categoryColours;
 import '../language.dart';
 import '../preferences.dart';
@@ -15,11 +16,12 @@ class BudgetDialog extends StatefulWidget {
     required this.api,
     required this.profile,
     required this.bill,
+    this.income = false,
     this.payment,
   });
   final ApiService api;
   final Profile profile;
-  final bool bill;
+  final bool bill, income;
   final Json? payment;
 
   @override
@@ -33,6 +35,8 @@ class _BudgetDialogState extends State<BudgetDialog> {
   bool saving = false, exceptional = false;
   String? error;
 
+  String? billCategory;
+  String merchant = '';
   final categoryInput = TextEditingController();
   @override
   void dispose() {
@@ -87,6 +91,8 @@ class _BudgetDialogState extends State<BudgetDialog> {
         ? "bills/${payment['bill_id']}/pay"
         : widget.bill
         ? 'bills'
+        : widget.income
+        ? 'income'
         : 'expenses';
     try {
       await widget.api.budget(path, {
@@ -95,7 +101,11 @@ class _BudgetDialogState extends State<BudgetDialog> {
           'due_date': payment['due_date']
         else ...{
           'amount': amount,
-          if (widget.bill) ...{
+          if (widget.income) ...{
+            'payer': name,
+            'received_on': iso(day),
+          } else if (widget.bill) ...{
+            'category': billCategory ?? suggestCategory(name) ?? 'Bills',
             'name': name,
             'due_date': iso(day),
             'frequency': frequency,
@@ -134,6 +144,8 @@ class _BudgetDialogState extends State<BudgetDialog> {
               ? tr('Record payment?')
               : bill
               ? tr('Add bill')
+              : widget.income
+              ? tr('Add income')
               : tr('Add expense'),
         ),
         content: SingleChildScrollView(
@@ -149,22 +161,52 @@ class _BudgetDialogState extends State<BudgetDialog> {
                     ),
                   )
                 else ...[
+                  if (widget.income)
+                    Text(
+                      tr('Only add money received after your opening balance.'),
+                    ),
+                  if (!widget.income && !bill) ...[
+                    TextFormField(
+                      enabled: !saving,
+                      decoration: InputDecoration(
+                        labelText: tr('Merchant (optional)'),
+                      ),
+                      onChanged: (value) => setState(() => merchant = value),
+                    ),
+                    if (suggestCategory(merchant) case final String label)
+                      ActionChip(
+                        label: Text('Use $label'),
+                        onPressed: saving
+                            ? null
+                            : () => setState(
+                                () => categoryInput.text = name = label,
+                              ),
+                      ),
+                  ],
                   TextFormField(
                     enabled: !saving,
                     controller: categoryInput,
                     maxLength: bill ? 100 : 50,
                     decoration: InputDecoration(
-                      suffixIcon: bill
+                      suffixIcon: bill || widget.income
                           ? null
                           : IconButton(
                               icon: const Icon(Icons.expand_more),
                               tooltip: tr('Category'),
                               onPressed: saving ? null : chooseCategory,
                             ),
-                      labelText: bill ? tr('Bill name') : tr('Category'),
-                      hintText: bill ? 'Rent' : 'Food',
+                      labelText: widget.income
+                          ? tr('Income source')
+                          : bill
+                          ? tr('Bill name')
+                          : tr('Category'),
+                      hintText: widget.income
+                          ? 'Salary'
+                          : bill
+                          ? 'Rent'
+                          : 'Food',
                     ),
-                    onChanged: (v) => name = v.trim(),
+                    onChanged: (v) => setState(() => name = v.trim()),
                     validator: (_) => name.isEmpty ? tr('Enter a name') : null,
                   ),
                   TextFormField(
@@ -180,7 +222,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
                         ? null
                         : 'Enter a positive RM amount',
                   ),
-                  if (!bill && widget.profile.modern)
+                  if (!bill && !widget.income && widget.profile.modern)
                     CheckboxListTile(
                       value: exceptional,
                       title: Text(tr('One-off expense')),
@@ -190,6 +232,18 @@ class _BudgetDialogState extends State<BudgetDialog> {
                       onChanged: saving
                           ? null
                           : (v) => setState(() => exceptional = v ?? false),
+                    ),
+                  if (bill)
+                    DropdownButton<String>(
+                      isExpanded: true,
+                      value: billCategory ?? suggestCategory(name) ?? 'Bills',
+                      items: [
+                        for (final label in {'Bills', ...learnedCategories})
+                          DropdownMenuItem(value: label, child: Text(label)),
+                      ],
+                      onChanged: saving
+                          ? null
+                          : (v) => setState(() => billCategory = v),
                     ),
                   TextButton(
                     onPressed: saving
@@ -214,7 +268,13 @@ class _BudgetDialogState extends State<BudgetDialog> {
                             }
                           },
                     child: Text(
-                      tr("${bill ? 'Due' : 'Spent'} · ${formatDate(day)}"),
+                      tr(
+                        "${bill
+                            ? 'Due'
+                            : widget.income
+                            ? 'Received'
+                            : 'Spent'} · ${formatDate(day)}",
+                      ),
                     ),
                   ),
                   if (bill)

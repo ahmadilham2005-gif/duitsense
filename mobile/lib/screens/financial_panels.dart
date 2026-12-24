@@ -229,6 +229,29 @@ class _PlanState extends State<_Plan> {
   }
 }
 
+Future<void> reviewReceipts(BuildContext context, DashboardScreen home) async {
+  var changed = false;
+  final result = await Navigator.push<bool>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => ReceiptScreen(
+        home.api!,
+        home.data.cycle['cycle_id'],
+        session: home.receiptSession,
+        onSaved: () {
+          changed = true;
+        },
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (result == false) {
+    home.onLogout();
+  } else if (changed || result == true) {
+    home.onRefresh?.call();
+  }
+}
+
 class _Quick extends StatelessWidget {
   const _Quick(this.home, this.expense, this.bill);
   final DashboardScreen home;
@@ -259,18 +282,11 @@ class _Quick extends StatelessWidget {
               TargetPlatform.iOS,
             ].contains(defaultTargetPlatform) &&
             !display.hidden)
-          _action(Icons.mail_outline, 'Receipt', () async {
-            final result = await Navigator.push<bool>(
-              context,
-              MaterialPageRoute(
-                builder: (_) =>
-                    ReceiptScreen(home.api!, home.data.cycle['cycle_id']),
-              ),
-            );
-            if (!context.mounted) return;
-            if (result == true) home.onRefresh?.call();
-            if (result == false) home.onLogout();
-          }),
+          _action(
+            Icons.mail_outline,
+            'Receipt',
+            () => reviewReceipts(context, home),
+          ),
       ],
     ),
   );
@@ -591,6 +607,14 @@ class _ReportsState extends State<_Reports> {
           Text(tr('Recorded months only. The current month is partial.')),
         ],
         if (section == 0) ...[
+          if (d.cycle["income_amount"] is num)
+            _Amount(
+              "Income included in opening balance",
+              dashboardAmount(
+                ((d.cycle["income_amount"] as num) * 100).round(),
+              ),
+            ),
+          _Amount("Income received after opening", dashboardAmount(d.received)),
           if (home.api != null)
             TextButton.icon(
               onPressed: () => _record(context, home, 'income'),

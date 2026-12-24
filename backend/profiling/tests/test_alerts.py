@@ -409,11 +409,8 @@ def test_data_lifecycle(database, monkeypatch):
         assert api.get("/api/v1/auth/me").status_code == 401
 
 
-def test_second_factor_and_sessions(database, monkeypatch):
-    from cryptography.fernet import Fernet
-    import pyotp
-
-    monkeypatch.setenv("DUITSENSE_DATA_KEY", Fernet.generate_key().decode())
+def test_password_login_and_sessions_without_backup_key(database, monkeypatch):
+    monkeypatch.delenv("DUITSENSE_DATA_KEY", raising=False)
     with TestClient(app) as api:
         path = "/api/v1/settings/"
         password = {"password": "test-password"}
@@ -422,22 +419,20 @@ def test_second_factor_and_sessions(database, monkeypatch):
         api.headers["Authorization"] = "Bearer " + token
         other = api.post("/api/v1/auth/login", json=login).json()["access_token"]
         assert len(api.get(path + "sessions").json()["items"]) == 2
-        key = api.post(path + "factor/start", json=password).json()["key"]
-        code = pyotp.TOTP(key).now()
-        assert api.post(
-            path + "factor/enable", json=dict(password, code=code)
-        ).is_success
+        assert api.post(path + "factor/start", json=password).status_code == 404
+        assert "mfa" not in api.get("/api/v1/auth/me").json()
+        sessions = api.get(path + "sessions").json()["items"]
+        sid = next(item["id"] for item in sessions if not item["current"])
+        assert api.delete(path + "sessions/" + sid).is_success
         assert (
             api.get(
                 path + "sessions", headers={"Authorization": "Bearer " + other}
             ).status_code
             == 401
         )
-        assert api.post("/api/v1/auth/login", json=login).status_code == 428
-        assert (
-            api.post("/api/v1/auth/login", json=dict(login, code=code)).status_code
-            == 403
-        )
+        wrong = dict(login, password="wrong-password")
+        assert api.post("/api/v1/auth/login", json=wrong).status_code == 401
+        assert api.post("/api/v1/auth/login", json=login).is_success
         assert api.post(path + "logout").is_success
         assert api.get(path + "sessions").status_code == 401
 
@@ -561,3 +556,35 @@ def test_exceptional_expense_does_not_define_routine(database):
         assert snapshot["forecast"] is None
         assert snapshot["forecast_inputs"]["current_balance_cents"] == 49100
         assert snapshot["weekly_trend"][-2]["amount_cents"] == 9900
+
+
+def test_shared_income_ledger_and_receipt_replay(database):
+    with TestClient(app) as api:
+        _, cycle = account(api, "ledger")
+        entry = {
+            "cycle_id": cycle,
+            "received_on": str(TODAY),
+            "amount": "10.25",
+            "payer": "Test",
+        }
+        path = "/api/v1/budget/income"
+        assert api.post(path, json=entry).status_code == 201
+        mail = {**entry, "fingerprint": "a" * 64}
+        assert api.post(path, json=mail).status_code == 201
+        assert api.post(path, json=mail).status_code == 409
+        assert api.post(
+            "/api/v1/finance/income",
+            json={"cycle_id": cycle, "amount": 5, "name": "Allowance"},
+        ).is_success
+        for route in ("dashboard", "insights", "budget/limit"):
+            snapshot = api.get("/api/v1/" + route).json()
+            assert snapshot["received_cents"] == 2550
+            assert snapshot["forecast_inputs"]["current_balance_cents"] == 61550
+        with database() as db:
+            assert db.execute("SELECT count(*) FROM income_entries").fetchone() == (3,)
+            assert db.execute(
+                "SELECT current_balance FROM v_safe_daily_limit"
+            ).fetchone() == (615.5,)
+            assert db.execute("SELECT income FROM v_cycle_summary").fetchone() == (
+                615.5,
+            )

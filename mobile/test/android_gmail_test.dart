@@ -26,8 +26,6 @@ void main() {
   for (final text in [
     'Refund RM2',
     'Transfer RM2',
-    'Income RM2',
-    'Credited RM2',
     'Payment failed RM2',
     'Pending payment RM2',
     'Cancelled payment RM2',
@@ -43,12 +41,19 @@ void main() {
     'Payment RM2 2026-12-22',
     'Payment',
     'Payment RM-2',
-    'Payment received RM2',
     'Bill payment RM2',
     'Transaction RM2',
   ]) {
     test('no eligible debit for $text', () {
       expect(parseReceipt('2026-12-23 $text')?['eligible'], isNot(true));
+    });
+  }
+
+  for (final text in ['Income RM2', 'Credited RM2', 'Payment received RM2']) {
+    test('credit can only be reviewed as income: $text', () {
+      final row = parseReceipt('2026-12-23 $text');
+      expect(row?['direction'], 'income');
+      expect(row?['eligible'], true);
     });
   }
 

@@ -130,7 +130,10 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(api.calls, isEmpty);
-    await tester.enterText(find.byType(TextFormField).first, 'Food');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Category'),
+      'Food',
+    );
     await tester.enterText(find.byType(TextFormField).last, '3.25');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
