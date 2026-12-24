@@ -35,8 +35,8 @@ void main() {
     'Payment received: RM15': '15',
     'RM100 has been credited to your account': '100',
   }.entries) {
-    test('income ' + entry.key.replaceAll('\n', ' '), () {
-      final r = parseReceipt('$day\n' + entry.key);
+    test('income ${entry.key.replaceAll('\n', ' ')}', () {
+      final r = parseReceipt('$day\n${entry.key}');
       expect(r?['direction'], 'income');
       expect(r?['amount'], entry.value);
       expect(r?['eligible'], true);
@@ -55,9 +55,9 @@ void main() {
     'Bookstore': 'Education',
     'ASB': 'Savings',
   }.entries) {
-    test('expense ' + e.key, () {
+    test('expense ${e.key}', () {
       final r = parseReceipt(
-        'Payment receipt\nMerchant: ' + e.key + '\n$day\nMYR 42.25',
+        'Payment receipt\nMerchant: ${e.key}\n$day\nMYR 42.25',
       );
       expect(r?['merchant'], e.key);
       expect(r?['category'], e.value);
@@ -103,7 +103,7 @@ void main() {
     'Payment RM1,23.00',
     'Payment RM2.00abc',
   ]) {
-    test('block ' + s, () {
+    test('block $s', () {
       expect(parseReceipt('$day\n$s')?['eligible'], isNot(true));
     });
   }
@@ -113,7 +113,7 @@ void main() {
     'Payment RM2 2026-13-01',
     'Payment receipt without amount',
   ]) {
-    test('invalid ' + s, () {
+    test('invalid $s', () {
       expect(parseReceipt(s)?['eligible'], isNot(true));
     });
   }

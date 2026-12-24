@@ -120,8 +120,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         payment: payment,
       ),
     );
-    if (mounted && saved == true)
+    if (mounted && saved == true) {
       (widget.onBudgetSaved ?? widget.onRefresh)?.call();
+    }
   }
 
   static const tabs = [
@@ -393,7 +394,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   if (!mounted) return;
                                   if (result == false) {
                                     widget.onLogout();
-                                  } else if (changed) {
+                                  } else if (changed || result == true) {
                                     (widget.onBudgetSaved ?? widget.onRefresh)
                                         ?.call();
                                   }
@@ -490,11 +491,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     horizontal: 14,
                                     vertical: 6,
                                   ),
-                                  title: Text(
-                                    "${b['name']} · ${b['category'] ?? 'Bills'}",
-                                  ),
+                                  title: Text(b['name']),
                                   subtitle: Text(
-                                    formatDate(DateTime.parse(b['due_date'])),
+                                    "${b['category'] ?? 'Bills'} · ${formatDate(DateTime.parse(b['due_date']))}",
                                   ),
                                   trailing: Text(
                                     dashboardAmount(b['amount_cents']),
