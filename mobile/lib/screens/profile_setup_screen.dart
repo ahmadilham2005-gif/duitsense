@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
+
 import '../profiling/api_service.dart';
 import '../profiling/profile.dart';
 
@@ -167,119 +169,132 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ),
           ],
         ),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: AbsorbPointer(
-                  absorbing: _saving,
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Tell us about this pay cycle so we can work out how much you can spend each day.',
-                          style: text.bodyMedium,
-                        ),
-                        const SizedBox(height: 24),
-                        TextFormField(
-                          controller: _incomeCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Income this cycle',
-                            prefixText: 'RM ',
-                          ),
-                          validator: _money,
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _openingCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Opening balance',
-                            helperText:
-                                'Balance at cycle start, including income',
-                            prefixText: 'RM ',
-                          ),
-                          validator: _money,
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _startCtrl,
-                          readOnly: true,
-                          onTap: widget.cycle == null
-                              ? () => _pickDate(isStart: true)
-                              : null,
-                          decoration: const InputDecoration(
-                            labelText: 'Start date',
-                            suffixIcon: Icon(Icons.calendar_today_outlined),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _paydayCtrl,
-                          readOnly: true,
-                          onTap: () => _pickDate(isStart: false),
-                          decoration: const InputDecoration(
-                            labelText: 'Next payday',
-                            suffixIcon: Icon(Icons.calendar_today_outlined),
-                          ),
-                          validator: _payday,
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _savingsCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Protected savings',
-                            helperText:
-                                'Set aside and never counted as spendable',
-                            prefixText: 'RM ',
-                          ),
-                          validator: _savings,
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _bufferCtrl,
-                          keyboardType: TextInputType.number,
-                          textInputAction: TextInputAction.done,
-                          decoration: const InputDecoration(
-                            labelText: 'Safety buffer',
-                            helperText: 'Extra cushion for surprises (0 to 50)',
-                            suffixText: '%',
-                          ),
-                          validator: _buffer,
-                        ),
-                        const SizedBox(height: 28),
-                        FilledButton(
-                          onPressed: _saving ? null : _save,
-                          child: _saving
-                              ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Text(
-                                  widget.cycle == null
-                                      ? 'Save and continue'
-                                      : 'Save changes',
+        body: Aurora(
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: GlassPanel(
+                  padding: const EdgeInsets.all(16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: AbsorbPointer(
+                      absorbing: _saving,
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: CircleAvatar(
+                                radius: 24,
+                                child: Icon(
+                                  Icons.account_balance_wallet_outlined,
                                 ),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              'Tell us about this pay cycle so we can work out how much you can spend each day.',
+                              style: text.bodyMedium,
+                            ),
+                            const SizedBox(height: 24),
+                            TextFormField(
+                              controller: _incomeCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Income this cycle',
+                                prefixText: 'RM ',
+                              ),
+                              validator: _money,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _openingCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Opening balance',
+                                helperText:
+                                    'Balance at cycle start, including income',
+                                prefixText: 'RM ',
+                              ),
+                              validator: _money,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _startCtrl,
+                              readOnly: true,
+                              onTap: widget.cycle == null
+                                  ? () => _pickDate(isStart: true)
+                                  : null,
+                              decoration: const InputDecoration(
+                                labelText: 'Start date',
+                                suffixIcon: Icon(Icons.calendar_today_outlined),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _paydayCtrl,
+                              readOnly: true,
+                              onTap: () => _pickDate(isStart: false),
+                              decoration: const InputDecoration(
+                                labelText: 'Next payday',
+                                suffixIcon: Icon(Icons.calendar_today_outlined),
+                              ),
+                              validator: _payday,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _savingsCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Protected savings',
+                                helperText:
+                                    'Set aside and never counted as spendable',
+                                prefixText: 'RM ',
+                              ),
+                              validator: _savings,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _bufferCtrl,
+                              keyboardType: TextInputType.number,
+                              textInputAction: TextInputAction.done,
+                              decoration: const InputDecoration(
+                                labelText: 'Safety buffer',
+                                helperText:
+                                    'Extra cushion for surprises (0 to 50)',
+                                suffixText: '%',
+                              ),
+                              validator: _buffer,
+                            ),
+                            const SizedBox(height: 28),
+                            FilledButton(
+                              onPressed: _saving ? null : _save,
+                              child: _saving
+                                  ? const Orbit(label: 'Saving pay cycle')
+                                  : Text(
+                                      widget.cycle == null
+                                          ? 'Save and continue'
+                                          : 'Save changes',
+                                    ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

@@ -1,6 +1,10 @@
+import '../brand.dart';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../glass.dart';
 
 import '../profiling/api_service.dart';
 
@@ -77,107 +81,134 @@ class _LoginScreenState extends State<LoginScreen> {
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'DuitSense',
-                      style: text.headlineLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _isRegister
-                          ? 'Create an account to plan your money until payday.'
-                          : 'Welcome back. Log in to see today\'s safe limit.',
-                      style: text.bodyMedium,
-                    ),
-                    if (widget.notice != null)
-                      Text(
-                        widget.notice!,
-                        style: TextStyle(color: colors.error),
-                      ),
-                    const SizedBox(height: 28),
-                    if (_isRegister) ...[
-                      TextFormField(
-                        controller: _nameCtrl,
-                        maxLength: 100,
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(labelText: 'Name'),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Enter your name'
-                            : null,
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                      validator: _validateEmail,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordCtrl,
-                      obscureText: _hidePassword,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        suffixIcon: IconButton(
-                          tooltip: _hidePassword
-                              ? 'Show password'
-                              : 'Hide password',
-                          icon: Icon(
-                            _hidePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+      body: Aurora(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(14),
+              child: GlassPanel(
+                padding: const EdgeInsets.all(16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 420),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: const Color(0xff101936),
+                            borderRadius: BorderRadius.circular(26),
                           ),
-                          onPressed: () =>
-                              setState(() => _hidePassword = !_hidePassword),
+                          child: const CustomPaint(
+                            painter: BrandWaves(),
+                            child: Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Brand(size: 54),
+                                  SizedBox(height: 12),
+                                  Text(
+                                    'DuitSense',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 32,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -1.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                      validator: _validatePassword,
+                        const SizedBox(height: 20),
+                        Text(
+                          _isRegister
+                              ? 'Create an account to plan your money until payday.'
+                              : 'Welcome back. Log in to see today\'s safe limit.',
+                          style: text.bodyMedium,
+                        ),
+                        if (widget.notice != null)
+                          Text(
+                            widget.notice!,
+                            style: TextStyle(color: colors.error),
+                          ),
+                        const SizedBox(height: 28),
+                        if (_isRegister) ...[
+                          TextFormField(
+                            controller: _nameCtrl,
+                            maxLength: 100,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Name',
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Enter your name'
+                                : null,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        TextFormField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(labelText: 'Email'),
+                          validator: _validateEmail,
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _passwordCtrl,
+                          obscureText: _hidePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            suffixIcon: IconButton(
+                              tooltip: _hidePassword
+                                  ? 'Show password'
+                                  : 'Hide password',
+                              icon: Icon(
+                                _hidePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _hidePassword = !_hidePassword,
+                              ),
+                            ),
+                          ),
+                          validator: _validatePassword,
+                        ),
+                        const SizedBox(height: 24),
+                        FilledButton(
+                          onPressed: _loading ? null : _submit,
+                          child: _loading
+                              ? const Orbit(label: 'Authenticating')
+                              : Text(_isRegister ? 'Create account' : 'Log in'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _loading
+                              ? null
+                              : () =>
+                                    setState(() => _isRegister = !_isRegister),
+                          child: Text(
+                            _isRegister
+                                ? 'Already have an account? Log in'
+                                : 'No account? Register',
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: _loading ? null : widget.onDemo,
+                          icon: const Icon(Icons.visibility_outlined),
+                          label: const Text('Explore a read-only demo'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: _loading ? null : _submit,
-                      child: _loading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(_isRegister ? 'Create account' : 'Log in'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() => _isRegister = !_isRegister),
-                      child: Text(
-                        _isRegister
-                            ? 'Already have an account? Log in'
-                            : 'No account? Register',
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _loading ? null : widget.onDemo,
-                      icon: const Icon(Icons.visibility_outlined),
-                      label: const Text('Explore a read-only demo'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -8,6 +8,8 @@ import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
+
 import '../profiling/api_service.dart';
 import '../profiling/profile.dart';
 
@@ -285,45 +287,60 @@ class _ReceiptState extends State<ReceiptScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Review receipts')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(notice),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: busy ? null : connect,
-            child: const Text('Connect test Gmail'),
+    appBar: AppBar(
+      title: const Text('Review receipts'),
+      actions: [
+        if (busy)
+          const Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: Center(child: Orbit(label: 'Processing receipts')),
           ),
-          if (busy) const LinearProgressIndicator(),
-          for (final row in rows)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      row['merchant'],
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      "${row['currency']} ${row['amount']} · ${row['date'] ?? 'Unknown date'}",
-                    ),
-                    Text("${row['category']} · ${row['direction']}"),
-                    if (row['eligible'])
-                      OutlinedButton(
-                        onPressed: busy ? null : () => save(row),
-                        child: const Text('Confirm and save expense'),
-                      )
-                    else
-                      const Text('Review only · no debit'),
-                  ],
-                ),
+      ],
+    ),
+    body: Aurora(
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            GlassPanel(
+              child: ListTile(
+                leading: const Icon(Icons.mark_email_read_outlined),
+                title: Text(notice),
               ),
             ),
-        ],
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy ? null : connect,
+              child: const Text('Connect test Gmail'),
+            ),
+            for (final row in rows)
+              GlassPanel(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        row['merchant'],
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        "${row['currency']} ${row['amount']} · ${row['date'] ?? 'Unknown date'}",
+                      ),
+                      Text("${row['category']} · ${row['direction']}"),
+                      if (row['eligible'])
+                        OutlinedButton(
+                          onPressed: busy ? null : () => save(row),
+                          child: const Text('Confirm and save expense'),
+                        )
+                      else
+                        const Text('Review only · no debit'),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
   );

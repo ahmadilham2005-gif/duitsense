@@ -1,4 +1,7 @@
+import '../brand.dart';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+
 import 'receipt_screen.dart';
 import '../profiling/api_service.dart';
 import 'budget_dialog.dart';
@@ -6,6 +9,8 @@ import 'alert_history.dart';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../glass.dart';
 
 import '../profiling/profile.dart';
 
@@ -36,6 +41,12 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   late int tab;
+  bool hidden = false, expanded = true;
+  void select(int i) {
+    setState(() => tab = i);
+    if (i == 4) _check();
+  }
+
   Future<List<Json>>? history;
   late final AppLifecycleListener lifecycle;
 
@@ -84,14 +95,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> entry([Json? payment]) async {
+  Future<void> entry([Json? payment, bool? isBill]) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => BudgetDialog(
         api: widget.api!,
         profile: widget.data,
-        bill: tab == 2,
+        bill: isBill ?? (tab == 2),
         payment: payment,
       ),
     );
@@ -112,8 +123,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final demo = widget.onRefresh == null;
     final text = Theme.of(context).textTheme;
     final title = tabs[tab].$1;
+    final hour = DateTime.now().toUtc().add(const Duration(hours: 8)).hour;
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 18
+        ? 'Good afternoon'
+        : 'Good evening';
+    final wide = MediaQuery.sizeOf(context).width >= 950;
     return Scaffold(
       appBar: AppBar(
+        leading: const Center(child: Brand(size: 36)),
+        titleSpacing: 0,
         title: Text(demo ? 'Demo · $title' : title),
         actions: [
           if (!demo)
@@ -139,176 +159,300 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 550),
-            child: ListView(
-              key: ValueKey(tab),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                if (demo)
-                  const Text(
-                    'Read-only sample data',
-                    textAlign: TextAlign.center,
+      body: Aurora(
+        child: SafeArea(
+          child: Row(
+            children: [
+              if (wide)
+                NavigationRail(
+                  extended: expanded,
+                  scrollable: true,
+                  leading: IconButton(
+                    tooltip: 'Toggle sidebar',
+                    onPressed: () => setState(() => expanded = !expanded),
+                    icon: const Icon(Icons.menu),
                   ),
-                if (tab == 0) ...[
-                  Text(
-                    'Hi, ${widget.name}',
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _Plan(data),
-                  const SizedBox(height: 18),
-                  _Forecast(data),
-                  const SizedBox(height: 12),
-                  _Week(data),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.insights),
-                    title: Text('Spending profile · ${data.label}'),
-                    trailing: const Icon(Icons.arrow_forward),
-                    onTap: () => setState(() => tab = 3),
-                  ),
-                ],
-                if (widget.api != null && (tab == 1 || tab == 2))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: FilledButton.icon(
-                      onPressed: () => entry(),
-                      icon: const Icon(Icons.add),
-                      label: Text(tab == 1 ? 'Add expense' : 'Add bill'),
-                    ),
-                  ),
-                if (tab == 1 &&
-                    widget.api != null &&
-                    !kIsWeb &&
-                    defaultTargetPlatform == TargetPlatform.iOS)
-                  TextButton.icon(
-                    icon: const Icon(Icons.mail_outline),
-                    label: const Text('Review email receipts'),
-                    onPressed: () async {
-                      final saved = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ReceiptScreen(
-                            widget.api!,
-                            data.cycle['cycle_id'],
-                          ),
-                        ),
-                      );
-                      if (mounted && saved == true) widget.onRefresh?.call();
-                    },
-                  ),
-                if (tab == 1 || tab == 3) ...[
-                  if (tab == 3) ...[
-                    Text(data.label, style: text.headlineSmall),
-                    const SizedBox(height: 6),
-                    Text(data.insight),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Experimental K-Means profile based on synthetic examples.',
-                      style: text.bodySmall,
-                    ),
-                    const SizedBox(height: 18),
+                  selectedIndex: tab,
+                  onDestinationSelected: select,
+                  destinations: [
+                    for (final t in tabs)
+                      NavigationRailDestination(
+                        icon: Icon(t.$2),
+                        selectedIcon: Icon(t.$3),
+                        label: Text(t.$1),
+                      ),
                   ],
-                  _Week(data),
-                  const SizedBox(height: 20),
-                  Text('This cycle by category', style: text.titleLarge),
-                  const SizedBox(height: 12),
-                  if (data.categories.isEmpty)
-                    const Text('No expenses recorded for this cycle.'),
-                  for (final c in data.categories)
-                    _Amount(c['category'], rm(c['amount_cents'])),
-                ],
-                if (tab == 2) ...[
-                  Text('Unpaid before payday', style: text.titleLarge),
-                  const SizedBox(height: 10),
-                  Text(
-                    '${rm(data.inputs['upcoming_bills_cents'])} reserved through ${formatDate(data.payday.subtract(const Duration(days: 1)))}.',
+                ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 1000 : 640),
+                    child: ListView(
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
+                      key: ValueKey(tab),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                      children: [
+                        if (demo)
+                          const Text(
+                            'Read-only sample data',
+                            textAlign: TextAlign.center,
+                          ),
+                        if (tab == 0) ...[
+                          Text(
+                            'Hi, ${widget.name}',
+                            style: text.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.7,
+                            ),
+                          ),
+                          Text(
+                            '${formatDate(todayMY())}  ·  $greeting',
+                            style: text.bodyMedium,
+                          ),
+                          const SizedBox(height: 16),
+                          LayoutBuilder(
+                            builder: (context, box) {
+                              final left = Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _Plan(
+                                    data,
+                                    hidden,
+                                    () => setState(() => hidden = !hidden),
+                                  ),
+                                  if (widget.api != null) ...[
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: FilledButton.icon(
+                                            onPressed: () => entry(null, false),
+                                            icon: const Icon(Icons.add),
+                                            label: const Text('Expense'),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: FilledButton.icon(
+                                            onPressed: () => entry(null, true),
+                                            icon: const Icon(Icons.add),
+                                            label: const Text('Bill'),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                              );
+                              final right = Column(
+                                children: [
+                                  if (!hidden) ...[
+                                    _Forecast(data),
+                                    const SizedBox(height: 6),
+                                    _Week(data),
+                                  ],
+                                ],
+                              );
+                              if (box.maxWidth < 700) {
+                                return Column(
+                                  children: [
+                                    left,
+                                    const SizedBox(height: 10),
+                                    right,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: left),
+                                  const SizedBox(width: 20),
+                                  Expanded(child: right),
+                                ],
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            leading: const Icon(Icons.insights),
+                            title: Text('Spending profile · ${data.label}'),
+                            trailing: const Icon(Icons.arrow_forward),
+                            onTap: () => setState(() => tab = 3),
+                          ),
+                        ],
+                        if (widget.api != null && (tab == 1 || tab == 2))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: FilledButton.icon(
+                              onPressed: () => entry(),
+                              icon: const Icon(Icons.add),
+                              label: Text(
+                                tab == 1 ? 'Add expense' : 'Add bill',
+                              ),
+                            ),
+                          ),
+                        if (tab == 1 &&
+                            widget.api != null &&
+                            !kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.iOS)
+                          TextButton.icon(
+                            icon: const Icon(Icons.mail_outline),
+                            label: const Text('Review email receipts'),
+                            onPressed: () async {
+                              final saved = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ReceiptScreen(
+                                    widget.api!,
+                                    data.cycle['cycle_id'],
+                                  ),
+                                ),
+                              );
+                              if (mounted && saved == true) {
+                                widget.onRefresh?.call();
+                              }
+                            },
+                          ),
+                        if (tab == 1 || tab == 3) ...[
+                          if (tab == 3) ...[
+                            const Align(
+                              alignment: Alignment.centerLeft,
+                              child: Icon(Icons.auto_graph_rounded, size: 38),
+                            ),
+                            Text(data.label, style: text.headlineSmall),
+                            const SizedBox(height: 6),
+                            Text(data.insight),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Experimental K-Means profile based on synthetic examples.',
+                              style: text.bodySmall,
+                            ),
+                            const SizedBox(height: 18),
+                          ],
+                          _Week(data),
+                          const SizedBox(height: 20),
+                          Text(
+                            'This cycle by category',
+                            style: text.titleLarge,
+                          ),
+                          const SizedBox(height: 12),
+                          if (data.categories.isEmpty)
+                            const Text('No expenses recorded for this cycle.')
+                          else
+                            _Categories(data),
+                        ],
+                        if (tab == 2) ...[
+                          const Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(
+                              Icons.event_available_rounded,
+                              size: 38,
+                            ),
+                          ),
+                          Text('Unpaid before payday', style: text.titleLarge),
+                          const SizedBox(height: 10),
+                          Text(
+                            '${rm(data.inputs['upcoming_bills_cents'])} reserved through ${formatDate(data.payday.subtract(const Duration(days: 1)))}.',
+                          ),
+                          if (data.bills.isEmpty)
+                            const ListTile(
+                              title: Text('No bills due before payday.'),
+                            ),
+                          for (final b in data.bills)
+                            ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              title: Text(b['name']),
+                              subtitle: Text(
+                                formatDate(DateTime.parse(b['due_date'])),
+                              ),
+                              trailing: Text(rm(b['amount_cents'])),
+                              leading:
+                                  widget.api != null && b['bill_id'] != null
+                                  ? IconButton(
+                                      tooltip: 'Mark paid',
+                                      icon: const Icon(
+                                        Icons.check_circle_outline,
+                                      ),
+                                      onPressed: () => entry(b),
+                                    )
+                                  : null,
+                            ),
+                        ],
+                        if (tab == 4) ...[
+                          if (history != null)
+                            AlertHistory(
+                              future: history!,
+                              api: widget.api!,
+                              uid: widget.userId!,
+                              refresh: _check,
+                            ),
+                          Text('Cycle reminders', style: text.titleLarge),
+                          const SizedBox(height: 12),
+                          if (data.spendable == 0)
+                            const ListTile(
+                              leading: Icon(Icons.warning_amber),
+                              title: Text(
+                                'No spendable balance remains after your reserves.',
+                              ),
+                            ),
+                          if (data.forecast?['will_last'] == false)
+                            const ListTile(
+                              leading: Icon(Icons.trending_down),
+                              title: Text(
+                                'Your projected balance falls below protected savings.',
+                              ),
+                            ),
+                          for (final b in data.bills.take(3))
+                            ListTile(
+                              leading: const Icon(Icons.event_note),
+                              title: Text(
+                                '${b['name']} · ${rm(b['amount_cents'])}',
+                              ),
+                              subtitle: Text(
+                                'Due ${formatDate(DateTime.parse(b['due_date']))}',
+                              ),
+                            ),
+                          ListTile(
+                            leading: const Icon(Icons.calendar_today),
+                            title: Text('Next payday in ${data.days} days'),
+                            subtitle: Text(formatDate(data.payday)),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                  if (data.bills.isEmpty)
-                    const ListTile(title: Text('No bills due before payday.')),
-                  for (final b in data.bills)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(b['name']),
-                      subtitle: Text(formatDate(DateTime.parse(b['due_date']))),
-                      trailing: Text(rm(b['amount_cents'])),
-                      leading: widget.api != null && b['bill_id'] != null
-                          ? IconButton(
-                              tooltip: 'Mark paid',
-                              icon: const Icon(Icons.check_circle_outline),
-                              onPressed: () => entry(b),
-                            )
-                          : null,
-                    ),
-                ],
-                if (tab == 4) ...[
-                  if (history != null)
-                    AlertHistory(
-                      future: history!,
-                      api: widget.api!,
-                      uid: widget.userId!,
-                      refresh: _check,
-                    ),
-                  Text('Cycle reminders', style: text.titleLarge),
-                  const SizedBox(height: 12),
-                  if (data.spendable == 0)
-                    const ListTile(
-                      leading: Icon(Icons.warning_amber),
-                      title: Text(
-                        'No spendable balance remains after your reserves.',
-                      ),
-                    ),
-                  if (data.forecast?['will_last'] == false)
-                    const ListTile(
-                      leading: Icon(Icons.trending_down),
-                      title: Text(
-                        'Your projected balance falls below protected savings.',
-                      ),
-                    ),
-                  for (final b in data.bills.take(3))
-                    ListTile(
-                      leading: const Icon(Icons.event_note),
-                      title: Text('${b['name']} · ${rm(b['amount_cents'])}'),
-                      subtitle: Text(
-                        'Due ${formatDate(DateTime.parse(b['due_date']))}',
-                      ),
-                    ),
-                  ListTile(
-                    leading: const Icon(Icons.calendar_today),
-                    title: Text('Next payday in ${data.days} days'),
-                    subtitle: Text(formatDate(data.payday)),
-                  ),
-                ],
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) {
-          setState(() => tab = i);
-          if (i == 4) _check();
-        },
-        labelBehavior:
-            MediaQuery.sizeOf(context).width < 380 ||
-                MediaQuery.textScalerOf(context).scale(12) > 15
-            ? NavigationDestinationLabelBehavior.onlyShowSelected
-            : NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: [
-          for (final item in tabs)
-            NavigationDestination(
-              icon: Icon(item.$2),
-              selectedIcon: Icon(item.$3),
-              label: item.$1,
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: tab,
+              onDestinationSelected: select,
+              labelBehavior:
+                  MediaQuery.sizeOf(context).width < 380 ||
+                      MediaQuery.textScalerOf(context).scale(12) > 15
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
+              destinations: [
+                for (final item in tabs)
+                  NavigationDestination(
+                    icon: Icon(item.$2),
+                    selectedIcon: Icon(item.$3),
+                    label: item.$1,
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -334,6 +478,7 @@ class _Amount extends StatelessWidget {
               Flexible(
                 child: Text(
                   amount,
+                  textAlign: TextAlign.end,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
@@ -343,67 +488,108 @@ class _Amount extends StatelessWidget {
 }
 
 class _Plan extends StatelessWidget {
-  const _Plan(this.data);
+  const _Plan(this.data, this.hidden, this.toggle);
+  final bool hidden;
+  final VoidCallback toggle;
   final Profile data;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final used =
         data.spent / (data.spent + data.daily).clamp(1, double.infinity);
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.primary,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      padding: const EdgeInsets.all(22),
-      child: DefaultTextStyle(
-        style: Theme.of(context).textTheme.bodyMedium!
-            .copyWith(color: colors.onPrimary),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Daily limit from now'),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                rm(data.daily),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 36,
+    return GlassPanel(
+      deep: true,
+      child: CustomPaint(
+        painter: const BrandWaves(),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: DefaultTextStyle(
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(color: Colors.white),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Daily limit from now',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton.filled(
+                      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xff293362),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: toggle,
+                      icon: Icon(
+                        hidden
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
+                if (hidden)
+                  const Text('••••••', style: TextStyle(fontSize: 40))
+                else ...[
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      rm(data.daily),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 44,
+                        color: Color(0xff42f0c1),
+                        letterSpacing: -1.5,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${data.days} days to payday · ${formatDate(data.payday)}',
+                  ),
+                  const SizedBox(height: 20),
+                  TweenAnimationBuilder<double>(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 550),
+                    tween: Tween(begin: 0, end: used),
+                    builder: (_, value, child) => LinearProgressIndicator(
+                      value: value,
+                      minHeight: 7,
+                      borderRadius: BorderRadius.circular(6),
+                      color: const Color(0xff42f0c1),
+                      backgroundColor: Colors.white24,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _Amount('Spent today', rm(data.spent)),
+                  if (data.remaining != null)
+                    _Amount(
+                      data.remaining! < 0 ? 'Over today' : 'Remaining today',
+                      rm(data.remaining!.abs()),
+                    ),
+                  if (data.shortfall)
+                    const Text(
+                      'Balance falls short of bills and protected savings.',
+                    ),
+                  const Divider(color: Colors.white38),
+                  _Amount('Current balance', rm(data.balance)),
+                  _Amount(
+                    'Protected savings',
+                    rm(data.inputs['protected_savings_cents']),
+                  ),
+                  _Amount('Bills due', rm(data.inputs['upcoming_bills_cents'])),
+                  _Amount(
+                    'After ${data.cycle['buffer_pct']}% buffer',
+                    rm(data.spendable),
+                  ),
+                ],
+              ],
             ),
-            Text('${data.days} days to payday · ${formatDate(data.payday)}'),
-            const SizedBox(height: 20),
-            LinearProgressIndicator(
-              value: used,
-              minHeight: 7,
-              borderRadius: BorderRadius.circular(6),
-              color: colors.onPrimary,
-              backgroundColor: colors.onPrimary.withValues(alpha: 0.24),
-            ),
-            const SizedBox(height: 8),
-            _Amount('Spent today', rm(data.spent)),
-            if (data.remaining != null)
-              _Amount(
-                data.remaining! < 0 ? 'Over today' : 'Remaining today',
-                rm(data.remaining!.abs()),
-              ),
-            if (data.shortfall)
-              const Text('Balance falls short of bills and protected savings.'),
-            const Divider(color: Colors.white38),
-            _Amount('Current balance', rm(data.balance)),
-            _Amount(
-              'Protected savings',
-              rm(data.inputs['protected_savings_cents']),
-            ),
-            _Amount('Bills due', rm(data.inputs['upcoming_bills_cents'])),
-            _Amount(
-              'After ${data.cycle['buffer_pct']}% buffer',
-              rm(data.spendable),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -418,7 +604,7 @@ class _Forecast extends StatelessWidget {
     final f = data.forecast;
     if (f == null) {
       final history = data.inputs['daily_spending_cents'] as List;
-      return Card(
+      return GlassPanel(
         child: ListTile(
           leading: const Icon(Icons.timeline),
           title: const Text('Payday forecast'),
@@ -430,8 +616,17 @@ class _Forecast extends StatelessWidget {
         ),
       );
     }
-    return Card(
+    return GlassPanel(
       child: ExpansionTile(
+        leading: CircleAvatar(
+          backgroundColor: f['will_last']
+              ? const Color(0xffb2f6e1)
+              : const Color(0xffffdada),
+          child: Icon(
+            f['will_last'] ? Icons.trending_up : Icons.trending_down,
+            color: const Color(0xff101936),
+          ),
+        ),
         title: Text(
           f['will_last']
               ? 'On track to payday'
@@ -470,7 +665,7 @@ class _Week extends StatelessWidget {
         MediaQuery.textScalerOf(context).scale(12) > 16 ||
         MediaQuery.sizeOf(context).width < 350;
     final peak = values.reduce((a, b) => a > b ? a : b);
-    return Card(
+    return GlassPanel(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -484,6 +679,8 @@ class _Week extends StatelessWidget {
                   (total, d) => total + (d['amount_cents'] as int),
                 ),
               ),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             if (peak == 0)
@@ -538,13 +735,138 @@ class _Week extends StatelessWidget {
                           barRods: [
                             BarChartRodData(
                               toY: values[i],
-                              width: 14,
+                              width: 21,
                               borderRadius: BorderRadius.circular(5),
-                              color: i == 6
-                                  ? colors.primary
-                                  : colors.primary.withValues(alpha: .38),
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.topCenter,
+                                colors: i == 6
+                                    ? [colors.primary, const Color(0xff42f0c1)]
+                                    : [
+                                        colors.secondary,
+                                        const Color(0xffa6a7ff),
+                                      ],
+                              ),
                             ),
                           ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Categories extends StatefulWidget {
+  const _Categories(this.data);
+  final Profile data;
+  @override
+  State<_Categories> createState() => _CategoriesState();
+}
+
+class _CategoriesState extends State<_Categories> {
+  int? selected;
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.data.categories;
+    final total = rows.fold<int>(
+      0,
+      (sum, c) => sum + (c['amount_cents'] as int),
+    );
+    final colors = Theme.of(context).colorScheme;
+    final palette = [
+      colors.primary,
+      colors.secondary,
+      const Color(0xffeb776f),
+      const Color(0xffd89316),
+      const Color(0xff5eabef),
+    ];
+    void choose(int i) => setState(() => selected = selected == i ? null : i);
+    final index = selected;
+    return GlassPanel(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            if (total > 0)
+              SizedBox(
+                height: 160,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    PieChart(
+                      PieChartData(
+                        centerSpaceRadius: 50,
+                        sectionsSpace: 3,
+                        pieTouchData: PieTouchData(
+                          touchCallback: (event, response) {
+                            final i =
+                                response?.touchedSection?.touchedSectionIndex;
+                            if (event is FlTapUpEvent &&
+                                i != null &&
+                                i >= 0 &&
+                                i < rows.length) {
+                              choose(i);
+                            }
+                          },
+                        ),
+                        sections: [
+                          for (int i = 0; i < rows.length; i++)
+                            PieChartSectionData(
+                              color: palette[i % palette.length],
+                              radius: selected == i ? 27 : 20,
+                              showTitle: false,
+                              value: (rows[i]['amount_cents'] as int)
+                                  .toDouble(),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IgnorePointer(
+                      child: SizedBox(
+                        width: 90,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            rm(
+                              index != null && index < rows.length
+                                  ? rows[index]['amount_cents']
+                                  : total,
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            for (int i = 0; i < rows.length; i++)
+              InkWell(
+                onTap: () => choose(i),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.circle,
+                        color: palette[i % palette.length],
+                        size: 12,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _Amount(
+                          rows[i]['category'],
+                          rm(rows[i]['amount_cents']),
+                        ),
+                      ),
+                      if (total > 0)
+                        Text(
+                          '   ${(100 * rows[i]['amount_cents'] / total).round()}%',
                         ),
                     ],
                   ),

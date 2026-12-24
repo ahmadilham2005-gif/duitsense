@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
+
 import '../profiling/api_service.dart';
 import '../profiling/profile.dart';
 
@@ -74,6 +76,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
+        icon: Icon(
+          bill ? Icons.calendar_month_outlined : Icons.receipt_long_outlined,
+        ),
         title: Text(
           payment != null
               ? 'Record payment?'
@@ -172,13 +177,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
           ),
           FilledButton(
             onPressed: saving ? null : save,
-            child: Text(
-              saving
-                  ? 'Saving…'
-                  : payment != null
-                  ? 'Mark paid'
-                  : 'Save',
-            ),
+            child: saving
+                ? const Orbit(label: 'Saving')
+                : Text(payment != null ? 'Mark paid' : 'Save'),
           ),
         ],
       ),
