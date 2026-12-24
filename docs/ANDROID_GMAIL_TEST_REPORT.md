@@ -1,5 +1,28 @@
 # Android Gmail verification · 24 December 2026
 
+## Integrated Android sign-off · 6d561df
+
+Arif reported **12 of 12 checks passed** on the integrated Android emulator build after the interface redesign and Gmail branch were combined. These are manual results reported by the tester.
+
+| Android check | Result |
+|---|---|
+| Animated startup | PASS |
+| Redesigned login | PASS |
+| Liquid glass dashboard | PASS |
+| Light and dark themes | PASS |
+| Hide and show balance | PASS |
+| Expenses navigation | PASS |
+| Gmail connection | PASS |
+| Email receipt extraction | PASS |
+| PDF receipt extraction | PASS |
+| Edit and save a receipt | PASS |
+| Duplicate prevention | PASS |
+| Dashboard balance refresh | PASS |
+
+Flutter analysis found no issues and all 65 Flutter tests passed. The teammate reported 29 passing backend tests and an iOS simulator build with light and dark login checks. Live Gmail and native PDF extraction on the integrated iOS build remain unverified. Android sign-off does not imply GitHub review approval.
+
+## Earlier verification
+
 Verified on Windows at `e352b13` with application code from `16c50eb`. All mailbox examples use synthetic receipts. No shared database was used.
 
 ## Text-only update
