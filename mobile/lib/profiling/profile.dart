@@ -25,7 +25,8 @@ String rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
 
 class Profile {
   Profile.fromJson(Json data)
-    : cycle = data['cycle'] as Json,
+    : received = data['received_cents'] as int? ?? 0,
+      cycle = data['cycle'] as Json,
       inputs = data['forecast_inputs'] as Json,
       forecast = data['forecast'] as Json?,
       spendingType = data['spending_type'] as String?,
@@ -46,6 +47,7 @@ class Profile {
       throw const FormatException();
     }
   }
+  final int received;
   final Json cycle, inputs;
   final Json? forecast;
   final String? spendingType;

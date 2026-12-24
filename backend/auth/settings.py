@@ -124,6 +124,7 @@ def category(uid: User, body: Category):
 
 def clear(cur, uid, history=False):
     for table in [
+        "income_entries",
         "expense",
         "receipt_imports",
         "user_profile",
@@ -170,7 +171,8 @@ def erase(uid: User, body: Removal):
 fields = {
     "pay_cycle": "income_amount,opening_balance,protected_savings,buffer_pct,start_date,next_payday,is_active",
     "category": "name,icon,colour,archived",
-    "bill": "name,is_active,amount,frequency,next_due_date",
+    "bill": "name,is_active,amount,frequency,next_due_date,category_name",
+    "income_entries": "cycle_id,amount,income_type,received_date,description,source",
     "bill_payment": "bill_id,due_date,amount,status,paid_on",
     "expense": "cycle_id,category_id,expense_date,amount,source,merchant,payment_method",
     "receipt_imports": "fingerprint",
@@ -236,7 +238,9 @@ def restore(uid: User, body: Restore):
             statement = f"INSERT INTO {table} ({','.join(names)}) VALUES ({','.join(['%s'] * len(names))})"
             if table in ids:
                 statement += " RETURNING " + ids[table]
-            for row in data[table]:
+            for row in data.get(table, []):
+                if table == "bill":
+                    row.setdefault("category_name", "Bills")
                 row["user_id"] = uid
                 for key in names:
                     if key in mapping and row[key] is not None:

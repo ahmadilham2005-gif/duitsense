@@ -22,7 +22,7 @@ def classify(history, daily_plan, categories, weekend):
         return None
     features = {
         "spend_to_plan": min(2, total / len(history) / daily_plan),
-        "food_share": categories["food"] / total,
+        "food_share": (categories["food"] + categories["food & drinks"]) / total,
         "shopping_share": categories["shopping"] / total,
         "weekend_share": weekend / total,
         "over_plan_share": sum(x > daily_plan for x in history) / len(history),
@@ -62,7 +62,8 @@ def summarize(cycle, expenses, bills, today: date):
     ]
     dates = [today - i * DAY for i in reversed(range(7))]
     opening = cents(cycle["opening_balance"])
-    balance = opening - sum(daily.values())
+    received = cents(cycle.get("received", Decimal(0)))
+    balance = opening + received - sum(daily.values())
     savings = cents(cycle["protected_savings"])
     upcoming = sum(b["amount_cents"] for b in bills)
     factor = 100 - int(cycle["buffer_pct"])
@@ -82,6 +83,7 @@ def summarize(cycle, expenses, bills, today: date):
     return {
         "cycle_id": cycle["cycle_id"],
         "as_of": today,
+        "received_cents": received,
         "spending_type": profile["spending_type"] if profile else None,
         "profile": profile,
         "weekly_trend": [{"date": d, "amount_cents": daily[d]} for d in dates],

@@ -26,7 +26,15 @@ class Expense(Action):
     expense_date: date | None = None
 
 
+class Income(Action):
+    amount: profile.Money = Field(gt=0)
+    received_on: date
+    payer: str = Field(min_length=1, max_length=60)
+    fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
 class Bill(Action):
+    category: str = Field(default="Bills", min_length=1, max_length=50)
     amount: profile.Money = Field(gt=0)
     name: str = Field(min_length=1, max_length=100)
     due_date: date
@@ -137,9 +145,9 @@ def add_bill(body: Bill, db: Session):
     if not today <= body.due_date < cycle["next_payday"]:
         raise HTTPException(422, "Choose today through the day before payday.")
     cur.execute(
-        """INSERT INTO bill(user_id,name,amount,frequency,next_due_date,is_active)
-        VALUES(%s,%s,%s,%s,%s,'Y') RETURNING bill_id""",
-        (uid, body.name, body.amount, body.frequency, body.due_date),
+        """INSERT INTO bill(user_id,name,amount,frequency,next_due_date,is_active,category_name)
+        VALUES(%s,%s,%s,%s,%s,'Y',%s) RETURNING bill_id""",
+        (uid, body.name, body.amount, body.frequency, body.due_date, body.category),
     )
     item = cur.fetchone()
     schedule(cur, uid, cycle["next_payday"])
@@ -153,7 +161,7 @@ def pay(bill_id: int, body: Payment, db: Session):
     cur.execute(
         """UPDATE bill_payment p SET status='PAID',paid_on=%s FROM bill b
         WHERE b.user_id=%s AND b.bill_id=%s AND b.is_active='Y' AND p.bill_id=b.bill_id
-        AND p.due_date=%s AND p.due_date<%s AND p.status='UNPAID' RETURNING p.amount""",
+        AND p.due_date=%s AND p.due_date<%s AND p.status='UNPAID' RETURNING p.amount,b.category_name""",
         (today, uid, bill_id, body.due_date, cycle["next_payday"]),
     )
     paid = cur.fetchone()
@@ -166,7 +174,7 @@ def pay(bill_id: int, body: Payment, db: Session):
         WHERE bill_id=%s AND user_id=%s""",
         (bill_id, bill_id, uid),
     )
-    return record(cur, uid, cycle, today, paid["amount"], "Bills", "BILL")
+    return record(cur, uid, cycle, today, paid["amount"], paid["category_name"], "BILL")
 
 
 class Receipt(Expense):
@@ -178,11 +186,32 @@ class Receipt(Expense):
 def import_reviewed(body: Receipt, db: Session):
     cur, uid, cycle, _ = db
     check(body, cycle)
+    claim_receipt(cur, uid, body.fingerprint)
+    return expense(body, db)
+
+
+def claim_receipt(cur, uid, fingerprint):
     cur.execute(
         """INSERT INTO receipt_imports(user_id,fingerprint) VALUES (%s,%s)
         ON CONFLICT DO NOTHING RETURNING user_id""",
-        (uid, body.fingerprint),
+        (uid, fingerprint),
     )
     if not cur.fetchone():
         raise HTTPException(409, "Receipt already imported.")
-    return expense(body, db)
+
+
+@router.post("/income", status_code=201)
+def income(body: Income, db: Session):
+    cur, uid, cycle, today = db
+    check(body, cycle)
+    if not cycle["start_date"] <= body.received_on <= today:
+        raise HTTPException(422, "Use a date in this cycle through today.")
+    if body.fingerprint:
+        claim_receipt(cur, uid, body.fingerprint)
+    cur.execute(
+        """INSERT INTO income_entries(user_id,cycle_id,received_date,income_type,amount,source)
+           VALUES (%s,%s,%s,%s,%s,%s)""",
+        (uid, body.cycle_id, body.received_on, body.payer, body.amount,
+         "GMAIL" if body.fingerprint else "MANUAL"),
+    )
+    return {"amount_cents": cents(body.amount)}

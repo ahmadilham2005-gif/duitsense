@@ -147,7 +147,13 @@ def dashboard(cur, user_id, cycle, *, today=None):
     )
     expenses = cur.fetchall()
     cur.execute(
-        """SELECT b.bill_id,b.name,b.frequency, p.due_date, p.amount FROM bill_payment p
+        """SELECT coalesce(sum(amount),0) AS received FROM income_entries
+           WHERE user_id=%s AND cycle_id=%s AND received_date BETWEEN %s AND %s""",
+        (user_id, cycle["cycle_id"], cycle["start_date"], today),
+    )
+    cycle = {**cycle, "received": cur.fetchone()["received"]}
+    cur.execute(
+        """SELECT b.bill_id,b.name,b.category_name,b.frequency, p.due_date, p.amount FROM bill_payment p
            JOIN bill b ON b.bill_id = p.bill_id
            WHERE b.user_id = %s AND b.is_active = 'Y' AND p.status = 'UNPAID'
              AND p.due_date < %s ORDER BY p.due_date, b.name""",
@@ -158,6 +164,7 @@ def dashboard(cur, user_id, cycle, *, today=None):
             "bill_id": b["bill_id"],
             "frequency": b["frequency"],
             "name": b["name"],
+            "category": b["category_name"],
             "due_date": b["due_date"],
             "amount_cents": cents(b["amount"]),
         }
