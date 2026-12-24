@@ -358,7 +358,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             if (tab == 1 &&
                                 widget.api != null &&
                                 !kIsWeb &&
-                                defaultTargetPlatform == TargetPlatform.iOS)
+                                (defaultTargetPlatform == TargetPlatform.iOS ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.android))
                               TextButton.icon(
                                 icon: const Icon(Icons.mail_outline),
                                 label: Text(tr('Review email receipts')),
@@ -374,6 +376,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   );
                                   if (mounted && saved == true) {
                                     widget.onRefresh?.call();
+                                  } else if (mounted && saved == false) {
+                                    widget.onLogout();
                                   }
                                 },
                               ),

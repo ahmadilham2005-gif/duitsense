@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f5f7f2" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <title>DuitSense Alerts</title>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/icon.png" width="36" height="36" alt="" />DuitSense
+        <small>iOS Web Push</small>
+      </header>
+      <section id="unsupported" hidden>
+        <h1>DuitSense Alerts for iOS</h1>
+        <p>
+          Open this link in Safari on your iPhone to install alerts. On Android,
+          use notifications in the DuitSense app.
+        </p>
+      </section>
+      <section id="install" hidden>
+        <h1>Budget alerts on your iPhone</h1>
+        <p>
+          Install DuitSense Alerts to receive notifications when the app is
+          closed.
+        </p>
+        <ol>
+          <li>Open this link in <b>Safari</b>.</li>
+          <li>
+            Tap <b>Share</b>, then <b>Add to Home Screen</b>. Look under More if
+            needed.
+          </li>
+          <li>Keep <b>Open as Web App</b> on if shown, then tap <b>Add</b>.</li>
+          <li>Open the new green D icon and enter your pairing code.</li>
+        </ol>
+      </section>
+      <form id="pair" hidden>
+        <h1>Pair this device</h1>
+        <p>Enter the eight-digit code to connect to your private alerts.</p>
+        <input
+          id="code"
+          inputmode="numeric"
+          maxlength="8"
+          pattern="[0-9]{8}"
+          placeholder="00000000"
+          aria-label="Pairing code"
+          required
+        /><button>Connect to DuitSense</button>
+      </form>
+      <div id="dash" hidden>
+        <section class="hero">
+          <span>DUITSENSE ALERTS</span>
+          <h1 id="connection">Ready to pair</h1>
+          <div id="detail">Cloud notifications</div>
+        </section>
+        <section>
+          <h2>Live notifications</h2>
+          <p id="status">Checking this device…</p>
+          <button id="enable" disabled>Enable notifications</button
+          ><button id="test" hidden>Send test in 15 seconds</button>
+          <p id="result" role="status"></p>
+          <button class="link" id="off" hidden>Disconnect this device</button>
+        </section>
+        <section id="finance" hidden>
+          <h2>Spending alerts</h2>
+          <p id="financeState"></p>
+          <form id="financeForm">
+            <label for="privateCode">Private device link code</label
+            ><input
+              id="privateCode"
+              type="password"
+              autocomplete="off"
+              maxlength="32"
+              required
+            /><button>Connect spending alerts</button>
+          </form>
+          <button id="unlink" class="link" hidden>Stop spending alerts</button>
+        </section>
+        <section id="schedule" hidden>
+          <h2>Daily budget check</h2>
+          <p id="plan"></p>
+          <label for="clock">Reminder time · Malaysia</label
+          ><input id="clock" type="time" value="20:00" required /><button
+            id="save"
+          >
+            Save reminder</button
+          ><button class="link" id="stop">Cancel daily reminder</button>
+        </section>
+        <section>
+          <h2>Recent alerts</h2>
+          <div id="history"></div>
+        </section>
+      </div>
+      <p id="error" role="alert"></p>
+      <footer>
+        DuitSense Alerts · Independent web app<br />Budget monitoring requires a
+        separate device link.
+      </footer>
+    </main>
+  </body>
+</html>

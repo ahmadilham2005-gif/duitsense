@@ -374,7 +374,8 @@ class Settings extends StatelessWidget {
           ),
         if (api != null &&
             !kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.iOS)
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android))
           row(Icons.mail_outline, 'Review email receipts', () async {
             final saved = await Navigator.push<bool>(
               context,
@@ -383,6 +384,7 @@ class Settings extends StatelessWidget {
               ),
             );
             if (saved == true && context.mounted) finish('refresh');
+            if (saved == false && context.mounted) finish('logout');
           }),
         if (api != null)
           row(
@@ -399,7 +401,7 @@ class Settings extends StatelessWidget {
             (_) => [
               for (final item in {
                 'How do I set my budget?': 'Edit your pay cycle to set the opening balance, dates, protected savings and buffer. The daily limit adjusts as you spend.',
-                'How do I record spending?': 'Use Expense for purchases. Add upcoming commitments under Bills and mark them paid there. On iOS, review email receipts in the expenses tab before saving.',
+                'How do I record spending?': 'Use Expense for purchases. Add upcoming commitments under Bills and mark them paid there. On Android and iOS, review email receipts in the expenses tab before saving.',
                 'What does confidence mean?': 'The forecast uses up to seven completed days of spending. Confidence reflects history length, not the probability of reaching payday.',
                 'Where are my settings saved?': 'Account details, pay cycles and alert preferences are on the server. Display preferences are stored on this device for each account.',
                 'How do I report a problem?': 'Use Send feedback with the app version and steps to reproduce the problem. Keep financial details and passwords private.',

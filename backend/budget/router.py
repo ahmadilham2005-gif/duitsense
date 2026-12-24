@@ -125,7 +125,7 @@ def expense(body: Expense, db: Session):
         day,
         body.amount,
         body.category,
-        "MANUAL",
+        "GMAIL" if isinstance(body, Receipt) else "MANUAL",
         payment_method=body.payment_method,
     )
 

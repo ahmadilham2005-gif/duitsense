@@ -21,6 +21,10 @@ String tr(String text) {
 }
 
 const _malay = <String, String>{
+  'Scan again': 'Imbas semula',
+  'Disconnect Gmail': 'Putuskan sambungan Gmail',
+  'Edit details': 'Edit butiran',
+  'Review changes': 'Semak perubahan',
   'Type a category to create it.': 'Taip kategori baharu untuk menciptanya.',
   'Use a dedicated test Gmail inbox. Read-only access checks up to ten matching messages. Only confirmed expense fields and a duplicate check ID leave this device for DuitSense.': 'Gunakan peti masuk Gmail ujian. Akses baca sahaja menyemak sehingga sepuluh mesej sepadan. Hanya medan belanja yang disahkan dan ID semakan pendua dihantar ke DuitSense.',
   'Financial report': 'Laporan kewangan',
@@ -321,7 +325,7 @@ const _malay = <String, String>{
   "Where are my settings saved?": "Di manakah tetapan saya disimpan?",
   "How do I report a problem?": "Bagaimana saya melaporkan masalah?",
   "Edit your pay cycle to set the opening balance, dates, protected savings and buffer. The daily limit adjusts as you spend.": "Edit kitaran gaji untuk menetapkan baki awal, tarikh, simpanan dilindungi dan rizab. Had harian berubah mengikut belanja anda.",
-  "Use Expense for purchases. Add upcoming commitments under Bills and mark them paid there. On iOS, review email receipts in the expenses tab before saving.": "Gunakan Belanja untuk pembelian. Tambah komitmen di bawah Bil dan tanda selepas dibayar. Pada iOS, semak resit e-mel dalam tab Belanja sebelum menyimpan.",
+  "Use Expense for purchases. Add upcoming commitments under Bills and mark them paid there. On Android and iOS, review email receipts in the expenses tab before saving.": "Gunakan Belanja untuk pembelian. Tambah komitmen di bawah Bil dan tanda selepas dibayar. Pada Android dan iOS, semak resit e-mel dalam tab Belanja sebelum menyimpan.",
   "The forecast uses up to seven completed days of spending. Confidence reflects history length, not the probability of reaching payday.": "Ramalan menggunakan sehingga tujuh hari rekod belanja. Keyakinan berdasarkan tempoh rekod, bukan kebarangkalian wang mencukupi.",
   "Account details, pay cycles and alert preferences are on the server. Display preferences are stored on this device for each account.": "Butiran akaun, kitaran gaji dan tetapan amaran disimpan pada pelayan. Tetapan paparan disimpan pada peranti ini bagi setiap akaun.",
   "Use Send feedback with the app version and steps to reproduce the problem. Keep financial details and passwords private.": "Hantar maklum balas dengan versi aplikasi dan langkah untuk mengulangi masalah. Rahsiakan butiran kewangan dan kata laluan.",

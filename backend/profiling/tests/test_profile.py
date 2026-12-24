@@ -501,8 +501,15 @@ def test_alerts_and_receipts(database, monkeypatch):
             "expense_date": TODAY.isoformat(),
             "amount": "2.00",
         }
+        invalid = {**receipt, "expense_date": (TODAY + timedelta(days=1)).isoformat()}
+        assert api.post("budget/receipts", json=invalid).status_code == 422
+        # A failed transaction must not consume the message fingerprint.
         assert api.post("budget/receipts", json=receipt).status_code == 201
         assert api.post("budget/receipts", json=receipt).status_code == 409
+        with database() as db:
+            assert db.execute(
+                "SELECT count(*), sum(amount) FROM expense WHERE source='GMAIL'"
+            ).fetchone() == (1, Decimal("2.00"))
         assert api.get("insights").json()["remaining_today_cents"] == 1990
         assert (
             api.post(
