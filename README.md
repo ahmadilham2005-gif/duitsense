@@ -1,5 +1,22 @@
 # DuitSense
 
+## Latest iOS update · Home Screen alerts and simulator fixes
+
+[Open DuitSense Alerts](https://duitsense-alerts.sirrcartierr.workers.dev/) · [Setup and tests](alerts-pwa/README.md)
+
+**This update is for iOS only.** DuitSense Alerts is a separate Home Screen web app for iPhone and iPad. The Android app continues to use its existing Firebase notification path. A Cloudflare Worker sends Web Push and a Durable Object stores subscriptions and schedules reminders in Malaysia time. The Mac can be switched off. The Flutter app still uses its existing API and native notification configuration.
+
+| Feature | Verified status |
+| --- | --- |
+| iPhone Web Push | The deployed service received both display and tap confirmations from an Apple subscription. Install from Safari with **Share → Add to Home Screen**, then open the new icon, pair and enable notifications. |
+| Daily budget reminder | Set an optional reminder in Malaysia time. Verify scheduled delivery on your iPhone with the Home Screen app closed. |
+| Automatic spending alerts | **Waiting for restricted database access and a verified active account.** Tests with fictional data covered 80% of the daily limit, reaching the limit, a shortfall and duplicate suppression. The deployed monitor is inactive. |
+| iOS startup and login | The launcher now runs the PostgreSQL installer before starting FastAPI. This fixes registration failures on a blank database even when the health endpoint returned success. Registration, cycle setup, login and session restoration were checked on a disposable profile. |
+| Gmail receipt review on iOS | A live read-only Gmail check returned two receipt candidates in the simulator. Neither was saved. OAuth client settings remain local. |
+| Native iOS push | A simulated notification appeared and opened the app. Live Firebase-to-APNs delivery still requires Apple push credentials, signing and Firebase configuration. |
+
+The iOS launcher regression test and PWA platform checks passed. The checks cover Android rejection, simulated iPhone pairing and Apple-only push endpoints. See [setup and tests](alerts-pwa/README.md). The shared backend, Flutter source and Android configuration are unchanged.
+
 ## Startup and liquid glass panels
 
 | Launch preview | Sign-in | Home |
@@ -142,7 +159,14 @@ On macOS, open Xcode once and install an iOS runtime under Settings → Componen
 ./Run-iOS.command
 ```
 
-This boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
+To keep the same disposable database while rebuilding the simulator app, run
+`DUITSENSE_LOCAL_PORT=8000 ./Run-iOS.command --server-only` in a separate
+terminal and use the simulator command above. Stop that server to discard
+the data. The launcher chooses a free port when the variable is unset.
+With the Firebase configuration below in place, use
+`DUITSENSE_PUSH=true ./Run-iOS.command` to opt into push registration.
+
+Running the launcher without `--server-only` boots an available iPhone, starts a new private Unix-socket database and launches Flutter with the correct loopback API address. The script prefers native PostgreSQL and prints a notice when using the PGlite WASM fallback. Only use disposable accounts. Quitting the launcher discards the local database. Use `./Run-iOS.command --server-only` for API testing without Xcode. A physical phone requires separate signing and a reachable test server with trusted HTTPS.
 
 ## Run the app
 

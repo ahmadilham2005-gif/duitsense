@@ -1,0 +1,156 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f5f7f2;
+  color: #102e29;
+  font:
+    16px/1.48 -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+}
+main {
+  max-width: 500px;
+  margin: auto;
+  padding: max(22px, env(safe-area-inset-top)) 18px 35px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -1px;
+  margin: 6px 2px 26px;
+}
+img {
+  border-radius: 10px;
+}
+small {
+  font-size: 12px;
+  color: #245c50;
+  background: #e1eee4;
+  border-radius: 20px;
+  padding: 5px 11px;
+  margin-left: auto;
+  letter-spacing: 0;
+}
+section,
+form {
+  border-radius: 23px;
+  background: white;
+  padding: 23px;
+  margin-bottom: 15px;
+  border: 1px solid #e3e9e2;
+}
+h1,
+h2 {
+  line-height: 1.12;
+  letter-spacing: -1px;
+  margin: 0 0 14px;
+}
+h2 {
+  font-size: 21px;
+}
+p,
+li,
+#history {
+  color: #47635e;
+  margin: 10px 0 18px;
+}
+ol {
+  padding-left: 21px;
+}
+button,
+input {
+  width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  font: inherit;
+}
+button {
+  border: 0;
+  font-weight: 650;
+  background: #075849;
+  color: white;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+}
+input {
+  border: 1px solid #afc3ba;
+  margin-bottom: 14px;
+  letter-spacing: 5px;
+  text-align: center;
+  font-size: 22px;
+}
+.hero {
+  background: radial-gradient(circle at 110% -35%, #349477, #075849 58%);
+  color: white;
+}
+.hero h1 {
+  font-size: 42px;
+  margin: 7px 0 16px;
+  letter-spacing: -2px;
+}
+.hero span {
+  color: #cdff90;
+  font-weight: 600;
+}
+.hero p {
+  color: #c8e9de;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+#money {
+  font-size: 15px;
+}
+.link {
+  background: none;
+  color: #33685c;
+  padding: 8px 0;
+  font-size: 14px;
+}
+footer {
+  text-align: center;
+  color: #61746f;
+  font-size: 13px;
+  margin: 22px;
+}
+#error {
+  color: #9e3318;
+}
+#result:empty,
+#error:empty {
+  display: none;
+}
+#history {
+  margin-bottom: 0;
+  font-size: 15px;
+}
+#history div {
+  padding: 12px 0;
+  border-top: 1px solid #edf0ee;
+}
+#result {
+  font-weight: 600;
+}
+#clock {
+  letter-spacing: 0;
+  appearance: none;
+  background: #f5f7f2;
+  color: #075849;
+}
+#connection {
+  font-size: 35px;
+  margin-bottom: 12px;
+}
+button.link {
+  margin-top: 10px;
+}
+#history {
+  overflow-wrap: anywhere;
+}

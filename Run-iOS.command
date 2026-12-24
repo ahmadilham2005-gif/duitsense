@@ -53,8 +53,8 @@ for i in {1..100}; do
   if "$py" -c 'import os,psycopg; psycopg.connect(os.environ["DATABASE_URL"]).close()' 2>/dev/null; then break; fi
   sleep .2
 done
-"$py" backend/bootstrap_local.py
-port=$("$py" -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+(cd backend && "$py" -c 'from bootstrap_local import install; install()')
+port=$("$py" -c 'import os,socket; s=socket.socket(); s.bind(("127.0.0.1",int(os.getenv("DUITSENSE_LOCAL_PORT","0")))); print(s.getsockname()[1])')
 (cd backend && exec "$py" -m uvicorn main:app --host 127.0.0.1 --port "$port") &
 api=$!
 for i in {1..60}; do
@@ -67,4 +67,5 @@ echo " Local API http://127.0.0.1:$port/api/v1 — disposable accounts only"
 if [[ "${1:-}" == --server-only ]]; then wait "$api"; exit; fi
 cd "$ROOT/mobile"
 flutter pub get
-flutter run -d "$device" --dart-define="DUITSENSE_API_URL=http://127.0.0.1:$port/api/v1"
+flutter run -d "$device" --dart-define="DUITSENSE_API_URL=http://127.0.0.1:$port/api/v1" \
+  --dart-define="DUITSENSE_PUSH=${DUITSENSE_PUSH:-false}"
