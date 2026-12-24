@@ -32,7 +32,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
   final form = GlobalKey<FormState>();
   String name = '', amount = '', frequency = 'ONCE';
   DateTime day = todayMY();
-  bool saving = false;
+  bool saving = false, exceptional = false;
   String? error;
 
   String? billCategory;
@@ -111,6 +111,7 @@ class _BudgetDialogState extends State<BudgetDialog> {
             'frequency': frequency,
           } else ...{
             'category': name,
+            if (exceptional) 'is_exceptional': true,
             if ((display.values['payment'] ?? '') != '')
               'payment_method': display.values['payment'],
             'expense_date': iso(day),
@@ -221,6 +222,17 @@ class _BudgetDialogState extends State<BudgetDialog> {
                         ? null
                         : 'Enter a positive RM amount',
                   ),
+                  if (!bill && !widget.income && widget.profile.modern)
+                    CheckboxListTile(
+                      value: exceptional,
+                      title: Text(tr('One-off expense')),
+                      subtitle: Text(
+                        tr('Count in totals, exclude from routine'),
+                      ),
+                      onChanged: saving
+                          ? null
+                          : (v) => setState(() => exceptional = v ?? false),
+                    ),
                   if (bill)
                     DropdownButton<String>(
                       isExpanded: true,

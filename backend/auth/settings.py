@@ -123,6 +123,12 @@ def category(uid: User, body: Category):
 
 
 def clear(cur, uid, history=False):
+    cur.execute("SELECT to_regclass('v_savings_progress') IS NOT NULL AS ready")
+    if cur.fetchone()["ready"]:
+        for table in ["user_insights", "savings_transactions"]:
+            cur.execute(f"DELETE FROM {table} WHERE user_id=%s", (uid,))
+        if not history:
+            cur.execute("DELETE FROM savings_goals WHERE user_id=%s", (uid,))
     for table in [
         "income_entries",
         "expense",
@@ -177,7 +183,27 @@ fields = {
     "expense": "cycle_id,category_id,expense_date,amount,source,merchant,payment_method",
     "receipt_imports": "fingerprint",
 }
-ids = {"pay_cycle": "cycle_id", "category": "category_id", "bill": "bill_id"}
+
+
+def backup_fields(cur):
+    cur.execute("SELECT to_regclass('v_savings_progress') IS NOT NULL AS ready")
+    if not cur.fetchone()["ready"]:
+        return fields
+    return {
+        **fields,
+        "expense": fields["expense"]
+        + ",exclude_from_forecast,is_recurring,is_exceptional",
+        "savings_goals": "goal_name,target_amount,target_date,status",
+        "savings_transactions": "goal_id,cycle_id,amount,transaction_type,transaction_date",
+    }
+
+
+ids = {
+    "savings_goals": "goal_id",
+    "pay_cycle": "cycle_id",
+    "category": "category_id",
+    "bill": "bill_id",
+}
 
 
 @router.post("/backup")
@@ -186,7 +212,7 @@ def backup(uid: User, body: Confirm):
     with auth.get_connection() as db, db.cursor(row_factory=dict_row) as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         require(cur, uid, body)
-        for table, columns in fields.items():
+        for table, columns in backup_fields(cur).items():
             if table in ids:
                 columns = ids[table] + "," + columns
             where = (
@@ -231,7 +257,7 @@ def restore(uid: User, body: Restore):
         require(cur, uid, body.approval)
         clear(cur, uid)
         mapping = {key: {} for key in ids.values()}
-        for table, columns in fields.items():
+        for table, columns in backup_fields(cur).items():
             names = columns.split(",")
             if table != "bill_payment":
                 names.append("user_id")
@@ -239,6 +265,13 @@ def restore(uid: User, body: Restore):
             if table in ids:
                 statement += " RETURNING " + ids[table]
             for row in data.get(table, []):
+                if table == "expense":
+                    for flag in (
+                        "exclude_from_forecast",
+                        "is_recurring",
+                        "is_exceptional",
+                    ):
+                        row.setdefault(flag, False)
                 if table == "bill":
                     row.setdefault("category_name", "Bills")
                 row["user_id"] = uid

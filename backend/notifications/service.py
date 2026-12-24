@@ -33,7 +33,7 @@ def candidates(cur, uid, plan, prefs):
     if not prefs.get("enabled", True):
         return
     today = plan["as_of"]
-    limit = plan["safe_daily_limit_cents"]
+    limit = plan.get("today_allowance_cents", plan["safe_daily_limit_cents"])
     spent = plan["non_bill_today_cents"]
     if datetime.now(MALAYSIA).strftime("%H:%M") >= prefs.get("summary_time", "09:00"):
         if prefs.get("savings") and plan["forecast_inputs"]["days_remaining"] == 1:
@@ -112,12 +112,16 @@ def candidates(cur, uid, plan, prefs):
             )
 
     if prefs.get("forecast", True):
-        forecast = forecast_if_available(plan["forecast_inputs"])
+        forecast = (
+            plan["forecast"]
+            if "forecast" in plan
+            else forecast_if_available(plan["forecast_inputs"])
+        )
         if forecast and not forecast["will_last"]:
             balance = ringgit(forecast["projected_balance_cents"])
             yield (
                 "forecast",
-                "urgent",
+                "urgent" if forecast["projected_balance_cents"] < 0 else "info",
                 (
                     f"Your projected payday balance of {balance} falls below protected savings."
                 ),

@@ -20,6 +20,7 @@ class Action(BaseModel):
 
 
 class Expense(Action):
+    is_exceptional: bool = False
     payment_method: str | None = Field(default=None, max_length=40)
     amount: profile.Money = Field(gt=0)
     category: str = Field(min_length=1, max_length=50)
@@ -64,7 +65,16 @@ def check(body, cycle):
 
 
 def record(
-    cur, uid, cycle, day, amount, category, source, merchant=None, payment_method=None
+    cur,
+    uid,
+    cycle,
+    day,
+    amount,
+    category,
+    source,
+    merchant=None,
+    payment_method=None,
+    is_exceptional=False,
 ):
     cur.execute(
         """SELECT category_id,archived FROM category WHERE (user_id=%s OR user_id IS NULL)
@@ -92,7 +102,13 @@ def record(
         source,
         payment_method,
     )
-    if merchant:
+    if is_exceptional:
+        cur.execute(
+            """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,payment_method,merchant,is_exceptional)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,true)""",
+            (*values, merchant),
+        )
+    elif merchant:
         cur.execute(
             """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,payment_method,merchant)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -135,6 +151,7 @@ def expense(body: Expense, db: Session):
         body.category,
         "GMAIL" if isinstance(body, Receipt) else "MANUAL",
         payment_method=body.payment_method,
+        is_exceptional=body.is_exceptional,
     )
 
 

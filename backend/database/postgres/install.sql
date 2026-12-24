@@ -10,3 +10,4 @@
 \ir 006_settings.sql
 \ir 007_remove_authenticator.sql
 \ir 008_income.sql
+\ir 009_insights.sql

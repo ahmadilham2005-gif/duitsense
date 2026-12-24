@@ -25,7 +25,8 @@ String rm(int cents) => 'RM ${(cents / 100).toStringAsFixed(2)}';
 
 class Profile {
   Profile.fromJson(Json data)
-    : received = data['received_cents'] as int? ?? 0,
+    : raw = data,
+      received = data['received_cents'] as int? ?? 0,
       cycle = data['cycle'] as Json,
       inputs = data['forecast_inputs'] as Json,
       forecast = data['forecast'] as Json?,
@@ -47,8 +48,10 @@ class Profile {
       throw const FormatException();
     }
   }
+  final Json raw, cycle, inputs;
+  List<Json> rows(String key) => (raw[key] as List? ?? []).cast<Json>();
+  bool get modern => raw.containsKey('routine');
   final int received;
-  final Json cycle, inputs;
   final Json? forecast;
   final String? spendingType;
   final List<Json> trend, categories, bills;
@@ -91,11 +94,13 @@ class Profile {
         .fold<int>(0, (sum, b) => sum + (b['amount_cents'] as int));
     final estimates = <String, Json>{};
     for (final rate in rates.entries) {
-      final amount =
-          balance +
-          income -
-          reserved -
-          period * (rate.value['daily_spend_cents'] as int);
+      final path = rate.value['daily_projection'] as List?;
+      final cost = path == null
+          ? period * (rate.value['daily_spend_cents'] as int)
+          : path
+                .take(period)
+                .fold<int>(0, (sum, row) => sum + (row['spend_cents'] as int));
+      final amount = balance + income - reserved - cost;
       estimates[rate.key] = {
         'projected_balance_cents': amount,
         'will_last': amount >= inputs['protected_savings_cents'],
@@ -161,5 +166,84 @@ Profile sampleProfile() {
     'upcoming_bills': [
       {'name': 'Mobile plan', 'due_date': on(3), 'amount_cents': 1500},
     ],
+  });
+}
+
+// Standalone demo for the new dashboard. No authenticated records are used.
+Profile insightsDemo() {
+  final sample = sampleProfile(), today = todayMY();
+  String day(int i) => iso(today.add(Duration(days: i)));
+  Json scenario(int pace) {
+    int balance = sample.balance;
+    final path = <Json>[];
+    for (int i = 0; i < sample.days; i++) {
+      final bills = i == 3 ? 1500 : 0;
+      final spend = i == 0 ? pace - 900 : pace;
+      balance -= spend + bills;
+      path.add({
+        'date': day(i),
+        'spend_cents': spend,
+        'bill_cents': bills,
+        'balance_cents': balance,
+      });
+    }
+    return {
+      'projected_balance_cents': balance,
+      'daily_projection': path,
+      'daily_spend_cents': pace,
+      'will_last': balance >= 5000,
+    };
+  }
+
+  final normal = scenario(1800);
+  return Profile.fromJson({
+    ...sample.raw,
+    'remaining_today_cents': 3015,
+    'today_allowance_cents': 3915,
+    'non_bill_today_cents': 900,
+    'routine': [
+      for (int i = 56; i > 0; i--)
+        {
+          'day': day(-i),
+          'amount': i <= 6
+              ? sample.trend[6 - i]['amount_cents']
+              : DateTime.parse(day(-i)).weekday > 5
+              ? 2900
+              : 1300 + i % 5 * 100,
+        },
+    ],
+    'activity': [
+      {'day': day(0), 'name': 'Food', 'amount': 900},
+    ],
+    'months': [
+      for (int i = 5; i >= 0; i--)
+        {
+          'month': iso(DateTime(today.year, today.month - i)).substring(0, 7),
+          'income': 150000,
+          'expenses': i == 0 ? 16500 : 110000 + i % 3 * 10500,
+        },
+    ],
+    'goals': [
+      {'name': 'Emergency fund', 'saved': 25000, 'target': 50000},
+    ],
+    'growth': [
+      for (int i = 4; i >= 0; i--)
+        {'day': day(-i * 7), 'amount': 25000 - i * 5000},
+    ],
+    'forecast': {
+      ...normal,
+      'risk_level': 'on_track',
+      'confidence': 1.0,
+      'projected_surplus_cents': 114900,
+      'category_projection': <String, dynamic>{
+        'Food': 10900,
+        'Transport': 6200,
+      },
+      'scenarios': <String, dynamic>{
+        'careful': scenario(1440),
+        'normal': normal,
+        'excessive': scenario(2250),
+      },
+    },
   });
 }
