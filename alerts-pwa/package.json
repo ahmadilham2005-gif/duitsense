@@ -1,0 +1,23 @@
+{
+  "name": "duitsense-alerts",
+  "version": "1.0.0",
+  "main": "worker.js",
+  "scripts": {
+    "test": "node smoke.js",
+    "deploy": "wrangler deploy --secrets-file .secrets.json",
+    "dev": "wrangler dev --port 18743",
+    "setup:local": "node setup-local.js",
+    "test:db": "bash monitoring/test.command"
+  },
+  "description": "DuitSense standalone Web Push companion",
+  "dependencies": {
+    "@pushforge/builder": "^2.0.5",
+    "postgres": "^3.4.11"
+  },
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "wrangler": "^4.172.1"
+  }
+}
