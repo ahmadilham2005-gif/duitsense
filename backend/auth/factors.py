@@ -1,10 +1,8 @@
 import base64
 import os
-import time
 from io import BytesIO
 from uuid import uuid4
 
-import pyotp
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 from PIL import Image, ImageOps
@@ -57,27 +55,3 @@ def issue(cur, uid):
         (sid, uid, TOKEN_LIFETIME),
     )
     return create_token(uid, sid)
-
-
-def check_code(cur, uid, token, code):
-    if not code:
-        raise HTTPException(428, "Enter authenticator code.")
-    cur.execute(
-        """UPDATE app_user SET otp_attempts=CASE WHEN otp_window>now() THEN otp_attempts+1 ELSE 1 END,
-    otp_window=CASE WHEN otp_window>now() THEN otp_window ELSE now()+interval '5 minutes' END
-    WHERE user_id=%s RETURNING otp_attempts,otp_step""",
-        (uid,),
-    )
-    tries, last = cur.fetchone()
-    if tries > 5:
-        raise HTTPException(429, "Try again later.")
-    step = int(time.time()) // 30
-    if step <= last or not pyotp.TOTP(decrypt(token).decode()).verify(
-        code, for_time=step * 30
-    ):
-        # Only the attempt counter was changed. Keep it on a failed challenge.
-        cur.connection.commit()
-        raise HTTPException(403, "Check the code or wait for a new one.")
-    cur.execute(
-        "UPDATE app_user SET otp_step=%s,otp_attempts=0 WHERE user_id=%s", (step, uid)
-    )

@@ -144,6 +144,11 @@ def database(monkeypatch):
                 .read_text()
                 .replace("public.", name + ".")
             )
+            db.execute(
+                (HERE.parents[1] / "database/postgres/007_remove_authenticator.sql")
+                .read_text()
+                .replace("public.", name + ".")
+            )
             ddl = (HERE.parent / "user_profile.sql").read_text()
             ddl = ddl.replace("public.", name + ".").replace(
                 ", anon, authenticated", ""
