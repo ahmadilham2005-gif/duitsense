@@ -66,7 +66,10 @@ if "--firebase" in sys.argv:
         sys.exit("Cannot validate Firebase configuration. Check both local JSON files.")
     print("Firebase configuration matches. Live delivery enabled for manual QA.")
 pgport = 55878 if mode == "android" else 55876
-for port in (pgport, dict(test=18761, serve=8000, android=18080)[mode]):
+serve_port = int(os.getenv("DUITSENSE_QA_PORT", "8000")) if mode == "serve" else 8000
+if not 1024 <= serve_port <= 65535:
+    sys.exit("Choose a QA port between 1024 and 65535.")
+for port in (pgport, dict(test=18761, serve=serve_port, android=18080)[mode]):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", port))
 password = secrets.token_hex(24)
@@ -133,7 +136,7 @@ try:
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "8000",
+                str(serve_port),
                 "--no-access-log",
             ]
         )
@@ -155,7 +158,7 @@ try:
         dest = work / "mobile"
         dest.mkdir()
         src = root / "mobile"
-        for name in ["lib", "android", "assets", "fonts"]:
+        for name in ["lib", "android", "assets", "fonts", "brand", "integration_test"]:
             if (src / name).is_dir():
                 shutil.copytree(
                     src / name,
@@ -187,18 +190,24 @@ try:
                 raise RuntimeError("Unexpected file layout " + path)
             f.write_text(code.replace(old, new), encoding="utf8")
 
-        replace(
-            "android/app/build.gradle.kts",
-            'applicationId = "com.example.duitsense"',
-            'applicationId = "com.example.duitsense.localqa"',
-        )
-        replace(
-            "pubspec.yaml",
-            "dev_dependencies:",
-            "dev_dependencies:\n  integration_test:\n    sdk: flutter",
-        )
-        (dest / "integration_test").mkdir()
-        shutil.copy2(here / "duitsense_test.dart", dest / "integration_test")
+        # Flutter resolves the cleanup target from the namespace before the
+        # APK exists. Changing only applicationId can uninstall the real app.
+        original = "com.example.duitsense"
+        isolated = original + ".journeyqa"
+        for field in ("namespace", "applicationId"):
+            replace(
+                "android/app/build.gradle.kts",
+                f'{field} = "{original}"',
+                f'{field} = "{isolated}"',
+            )
+        for name in ("MainActivity.kt", "ReceiptReader.kt"):
+            replace(
+                "android/app/src/main/kotlin/com/example/duitsense/" + name,
+                "package " + original,
+                "package " + isolated,
+            )
+        replace("android/app/src/main/AndroidManifest.xml",
+                'android:label="DuitSense"', 'android:label="DuitSense QA"')
         env = {
             k: v
             for k, v in os.environ.items()

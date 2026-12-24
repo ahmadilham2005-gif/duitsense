@@ -11,19 +11,44 @@ This creates a dedicated Python environment under LocalAppData, runs pytest and 
 
 ## Automated emulator journey
 
+**Use this runner for Android isolation.** Older launchers that change only
+`applicationId` can remove the standard app and its local session when Flutter
+cleans up. Flutter can infer its cleanup target from the namespace before
+building the APK. This runner changes both values and the Kotlin package in
+the temporary copy. Its launcher label is **DuitSense QA**. Avoid running
+direct integration tests on a device with an important standard installation.
+
 Start and unlock emulator-5554. After the environment setup above, run
 
 ```powershell
 & "$env:LOCALAPPDATA\DuitSenseQA\venv\Scripts\python.exe" tools/local_qa/runner.py android
 ```
 
-The runner builds a temporary mobile copy with a separate application ID. It uses loopback ports 55878 and 18080. Registration defaults to qa@example.org. Optionally set DUITSENSE_QA_EMAIL in the terminal to a disposable test address. The address is embedded in the local test build. Passwords are generated per run. No mailbox access or push delivery is exercised.
+The runner copies the Flutter package, including brand assets and `mobile/integration_test/duitsense_test.dart`, and uses the separate application ID `com.example.duitsense.journeyqa`. It uses loopback ports 55878 and 18080. Registration defaults to qa@example.org. Optionally set DUITSENSE_QA_EMAIL in the terminal to a disposable test address. The address is embedded in the local test build. Passwords are generated per run. No mailbox access or push delivery is exercised.
 
-The test returns a date directly from the open date dialog. It checks dashboard data and displayed limits, bill payment, a Food expense, tab navigation and re-login. Expected limits in RM are 24.50, 22.00, 22.00 and 21.90 with 19.90 left today. Only a completed emulator run verifies this journey. The backend check separately restarts the API.
+The test returns a date directly from the open date dialog. It checks dashboard data and displayed limits, bill payment, a Food expense, tab navigation and re-login. Expected limits in RM are 24.50, 22.00, 22.00 and 21.90 with 20.00 left today (RM22 starting allowance minus RM2 spent). Only a completed emulator run verifies this journey. The backend check separately restarts the API.
 
 ## Manual demo
 
 Run start_backend.ps1 in one terminal and start_android.ps1 in another from the root using the scripts in tools/local_qa. Quit Flutter with q, then run stop_duitsense.ps1 while the server is active. Manual mode uses ports 55876 and 8000. Backend tests use 55876 and 18761. Each launch creates a fresh local cluster and ignores backend/.env. Keep the server running to preserve a demo session. Temporary workspaces remain at the printed paths after shutdown.
+
+### Standard emulator app alongside an existing API
+
+If port 8000 is already in use, start a disposable server in a separate PowerShell terminal at the repository root. This example uses port 18674. Keep that terminal open during testing.
+
+```powershell
+$env:DUITSENSE_QA_PORT = '18674'
+.\.venv\Scripts\python.exe tools\local_qa\runner.py serve
+```
+
+In a second terminal run the following only on a test emulator where replacing the standard debug app is safe.
+
+```powershell
+Set-Location mobile
+flutter run -d emulator-5554 --dart-define=DUITSENSE_API_URL=http://10.0.2.2:18674/api/v1 --dart-define=DUITSENSE_PUSH=false
+```
+
+Register with synthetic data. Verify Today, Balance and Payday after login and after a cold restart. Quit Flutter, then run `tools\local_qa\stop_duitsense.ps1` from the repository root. Each new server run starts with an empty database. The installed debug build keeps its chosen URL until rebuilt.
 
 ## Optional live Android push check
 

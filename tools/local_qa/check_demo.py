@@ -57,6 +57,7 @@ def post(path, **body):
 
 def check(cash, bills, limit, left):
     d = api.get("insights").json()
+    assert "routine" in d, "Modern analytics unavailable"
     x = d["forecast_inputs"]
     a = [
         x["current_balance_cents"],
@@ -104,7 +105,7 @@ for restart in (False, True):
         else:
             raise RuntimeError("Health timeout")
         if restart:
-            check(53800, 0, 2190, 1990)
+            check(53800, 0, 2190, 2000)
             break
         uid = post("auth/register", **login, display_name="DuitSense Admin")["user_id"]
         api.headers["Authorization"] = (
@@ -128,7 +129,7 @@ for restart in (False, True):
         assert api.post(path, json=due).status_code == 409
         check(54000, 0, 2200, 2200)
         post("budget/expenses", cycle_id=cid, amount=2, category="Food")
-        check(53800, 0, 2190, 1990)
+        check(53800, 0, 2190, 2000)
     finally:
         p.terminate()
         p.wait()
