@@ -193,7 +193,7 @@ def test_forecast_anomaly_and_account_boundaries(database):
 
 def test_threshold_and_duplicate_checks(database):
     with TestClient(app) as client:
-        uid, cycle = account(client, "threshold", 158, 0, 10, 0)
+        uid, cycle = account(client, "threshold", 150, 0, 10, 0)
         alerts = f"/api/v1/notifications/{uid}"
         client.post(
             "/api/v1/budget/bills",
@@ -383,12 +383,19 @@ def test_data_lifecycle(database, monkeypatch):
             == 1
         )
         assert api.post(path + "import", json=data).json()["count"] == 0
+        info = dict(cycle_id=cycle["cycle_id"], amount=60, name="Car")
+        assert api.post("/api/v1/finance/goal", json=info).is_success
+        gid = api.get("/api/v1/savings/goals").json()["goals"][0]["id"]
+        assert api.post(
+            "/api/v1/finance/deposit", json=dict(info, goal_id=gid)
+        ).is_success
         backup = api.post(path + "backup", json=password).json()
         assert api.post(path + "erase", json=dict(password, confirm="reset")).is_success
         assert api.post(path + "restore", json=backup).json()["expenses"] == 1
         assert api.post(
             path + "restore", json=dict(backup, approval=password)
         ).is_success
+        assert api.get("/api/v1/savings/goals").json()["goals"][0]["saved"] == 6000
         assert "Books" in api.get("/api/v1/auth/expenses").json()["csv"]
         assert (
             api.post(
@@ -461,3 +468,96 @@ def test_avatar_and_archive(database):
         assert api.post("settings/categories", json=dict(cat, archived=True)).is_success
         assert api.get("settings/categories").json()["items"][0]["archived"]
         assert api.post("settings/feedback", json={"message": "test only"}).is_success
+
+
+def test_routine_dashboard(database):
+    with TestClient(app) as api:
+        uid, cid = account(api, "routine", 158, 0, 10, 0)
+        root = "/api/v1/"
+
+        def post(path, **kwargs):
+            response = api.post(root + path, json=dict(cycle_id=cid, **kwargs))
+            assert response.is_success, response.text
+            return response.json()
+
+        post(
+            "budget/bills",
+            name="Rent",
+            amount=50,
+            due_date=str(TODAY + timedelta(days=6)),
+        )
+        post("budget/expenses", amount=8, category="Food")
+        dashboard = api.get(root + "dashboard").json()
+        assert dashboard["today_allowance_cents"] == 1080
+        assert dashboard["remaining_today_cents"] == 280
+        assert not service.generate_alerts(uid)["created_count"]
+        post("finance/income", amount=10, name="Bonus")
+        post("finance/goal", amount=100, name="Trip")
+        goal = api.get(root + "savings/goals").json()["goals"][0]["id"]
+        post("finance/deposit", goal_id=goal, amount=40)
+        post("finance/withdrawal", goal_id=goal, amount=10)
+        assert (
+            api.post(
+                root + "finance/withdrawal",
+                json=dict(cycle_id=cid, goal_id=goal, amount=31),
+            ).status_code
+            == 409
+        )
+        post(
+            "budget/expenses",
+            category="Dining",
+            amount=14,
+            expense_date=str(TODAY - timedelta(days=1)),
+        )
+        data = api.get(root + "insights").json()
+        assert data["forecast_inputs"]["current_balance_cents"] == 14600
+        assert data["goals"][0]["saved"] == 3000
+        f = data["forecast"]
+        assert f["daily_projection"][0]["spend_cents"] == 0
+        assert f["daily_projection"][6]["bill_cents"] == 5000
+        assert f["projected_balance_cents"] == 14600 - 5000 - 9 * 200
+        assert (
+            api.post(root + "forecast/simulate?daily_cut=9999").json()["projection"][-1]
+            == 9600
+        )
+        assert api.get(root + "forecast").json()["forecast"] == f
+        with database() as db:
+            assert db.execute("select count(*) from forecasts").fetchone() == (1,)
+            assert db.execute(
+                "select current_balance from v_safe_daily_limit"
+            ).fetchone() == (146,)
+        _, other = account(api, "second-goal")
+        assert (
+            api.post(
+                root + "finance/deposit",
+                json=dict(cycle_id=other, goal_id=goal, amount=1),
+            ).status_code
+            == 409
+        )
+        assert api.get(root + "savings/goals").json() == {"goals": []}
+
+
+def test_weekday_learning():
+    from forecasting.routine import predict
+
+    history = {
+        TODAY - timedelta(days=i): 1000 if i % 7 == 0 else 100 for i in range(1, 57)
+    }
+    assert predict(history, TODAY) > predict(history, TODAY + timedelta(days=1))
+
+
+def test_exceptional_expense_does_not_define_routine(database):
+    with TestClient(app) as api:
+        uid, cid = account(api, "oneoff")
+        entry = dict(
+            cycle_id=cid,
+            category="Travel",
+            amount=99,
+            expense_date=str(TODAY - timedelta(days=1)),
+            is_exceptional=True,
+        )
+        assert api.post("/api/v1/budget/expenses", json=entry).is_success
+        snapshot = api.get("/api/v1/dashboard").json()
+        assert snapshot["forecast"] is None
+        assert snapshot["forecast_inputs"]["current_balance_cents"] == 49100
+        assert snapshot["weekly_trend"][-2]["amount_cents"] == 9900

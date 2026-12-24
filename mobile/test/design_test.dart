@@ -30,7 +30,16 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byIcon(Icons.insights_outlined));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('Food'));
+      await t.scrollUntilVisible(
+        find.text('Food'),
+        240,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await t.pumpAndSettle();
       await t.tap(find.text('Food'));
       await t.pumpAndSettle();

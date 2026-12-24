@@ -82,6 +82,36 @@ class _SessionScreenState extends State<SessionScreen> {
     });
   }
 
+  int refreshId = 0;
+  Future<void> _refresh() async {
+    final id = ++refreshId;
+    final previous = profile;
+    try {
+      final next = Profile.fromJson(await api.insights());
+      if (mounted &&
+          id == refreshId &&
+          profile == previous &&
+          page == _Page.home) {
+        setState(() => profile = next);
+      }
+    } catch (e) {
+      if (!mounted ||
+          id != refreshId ||
+          profile != previous ||
+          page != _Page.home) {
+        return;
+      }
+      if (e is ApiError && e.status == 401) return _logout(e.message);
+      if (e is ApiError && e.status == 409) return _load();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('Refresh failed. Showing previous figures.')),
+          action: SnackBarAction(label: tr('Retry'), onPressed: _refresh),
+        ),
+      );
+    }
+  }
+
   Future<void> _load() async {
     signingOut = false;
     show(_Page.loading);
@@ -241,7 +271,7 @@ class _SessionScreenState extends State<SessionScreen> {
             onDemo: () {
               name = 'Alex';
               demo = true;
-              profile = sampleProfile();
+              profile = insightsDemo();
               show(_Page.home);
             },
           ),
@@ -270,7 +300,9 @@ class _SessionScreenState extends State<SessionScreen> {
             alertOpens: alertOpens,
             name: name,
             onLogout: _logout,
-            onRefresh: demo ? null : _load,
+            onRefresh: demo ? null : _refresh,
+            pull: demo ? null : _refresh,
+            onAccountRefresh: demo ? null : _load,
             onEdit: demo ? null : () => _edit(create: false),
             onNew: demo ? null : () => _edit(create: true),
           ),

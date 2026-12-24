@@ -8,3 +8,4 @@
 \ir 004_import.sql
 \ir 005_profile.sql
 \ir 006_settings.sql
+\ir 007_insights.sql

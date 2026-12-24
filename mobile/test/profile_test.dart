@@ -90,6 +90,20 @@ void main() {
         }),
       );
       await tester.pumpAndSettle();
+      if (item.$1 == 'Insights') {
+        expect(find.text('Income vs expenses'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text(item.$2),
+          240,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+      }
       expect(find.text(item.$2), findsOneWidget);
       expect(find.text('Review email receipts'), findsNothing);
     }

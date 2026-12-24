@@ -566,7 +566,7 @@ class _AccountToolsState extends State<AccountTools> {
       () => erase(
         'history',
         'Clear transaction history?',
-        'Delete all expenses, receipt import history, alerts and forecasts. Bill payments will return to unpaid. Your pay cycles and categories stay.',
+        'Delete all expenses, additional income, savings transactions, receipt import history, alerts and forecasts. Bill payments will return to unpaid. Your pay cycles and categories stay.',
       ),
       danger: true,
     ),
@@ -576,7 +576,7 @@ class _AccountToolsState extends State<AccountTools> {
       () => erase(
         'reset',
         'Reset financial data?',
-        'Permanently delete all cycles, categories, bills, payments, expenses, receipt history, alerts and forecasts. Keep your profile and alert settings.',
+        'Permanently delete all cycles, income, savings goals and contributions, categories, bills, payments, expenses, receipt history, alerts and forecasts. Keep your profile and alert settings.',
       ),
       danger: true,
     ),

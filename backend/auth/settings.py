@@ -160,6 +160,12 @@ def category(uid: User, body: Category):
 
 
 def clear(cur, uid, history=False):
+    cur.execute("SELECT to_regclass('v_savings_progress') IS NOT NULL AS ready")
+    if cur.fetchone()["ready"]:
+        for table in ["user_insights", "income_entries", "savings_transactions"]:
+            cur.execute(f"DELETE FROM {table} WHERE user_id=%s", (uid,))
+        if not history:
+            cur.execute("DELETE FROM savings_goals WHERE user_id=%s", (uid,))
     for table in [
         "expense",
         "receipt_imports",
@@ -215,7 +221,28 @@ fields = {
     "expense": "cycle_id,category_id,expense_date,amount,source,merchant,payment_method",
     "receipt_imports": "fingerprint",
 }
-ids = {"pay_cycle": "cycle_id", "category": "category_id", "bill": "bill_id"}
+
+
+def backup_fields(cur):
+    cur.execute("SELECT to_regclass('v_savings_progress') IS NOT NULL AS ready")
+    if not cur.fetchone()["ready"]:
+        return fields
+    return {
+        **fields,
+        "expense": fields["expense"]
+        + ",exclude_from_forecast,is_recurring,is_exceptional",
+        "income_entries": "cycle_id,amount,income_type,received_date,description,source",
+        "savings_goals": "goal_name,target_amount,target_date,status",
+        "savings_transactions": "goal_id,cycle_id,amount,transaction_type,transaction_date",
+    }
+
+
+ids = {
+    "savings_goals": "goal_id",
+    "pay_cycle": "cycle_id",
+    "category": "category_id",
+    "bill": "bill_id",
+}
 
 
 @router.post("/backup")
@@ -224,7 +251,7 @@ def backup(uid: User, body: Confirm):
     with auth.get_connection() as db, db.cursor(row_factory=dict_row) as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         require(cur, uid, body)
-        for table, columns in fields.items():
+        for table, columns in backup_fields(cur).items():
             if table in ids:
                 columns = ids[table] + "," + columns
             where = (
@@ -272,14 +299,21 @@ def restore(uid: User, body: Restore):
                 check_code(raw, uid, user["otp_secret"], body.approval.code)
         clear(cur, uid)
         mapping = {key: {} for key in ids.values()}
-        for table, columns in fields.items():
+        for table, columns in backup_fields(cur).items():
             names = columns.split(",")
             if table != "bill_payment":
                 names.append("user_id")
             statement = f"INSERT INTO {table} ({','.join(names)}) VALUES ({','.join(['%s'] * len(names))})"
             if table in ids:
                 statement += " RETURNING " + ids[table]
-            for row in data[table]:
+            for row in data.get(table, []):
+                if table == "expense":
+                    for flag in (
+                        "exclude_from_forecast",
+                        "is_recurring",
+                        "is_exceptional",
+                    ):
+                        row.setdefault(flag, False)
                 row["user_id"] = uid
                 for key in names:
                     if key in mapping and row[key] is not None:

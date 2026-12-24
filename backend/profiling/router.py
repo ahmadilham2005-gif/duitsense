@@ -12,6 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import analytics
 from .insights import cents, forecast_if_available, summarize
 
 router = APIRouter(prefix="/api/v1", tags=["profiling"])
@@ -163,7 +164,28 @@ def dashboard(cur, user_id, cycle, *, today=None):
         }
         for b in cur.fetchall()
     ]
-    return summarize(cycle, expenses, bills, today)
+    if not analytics.enabled(cur):
+        return summarize(cycle, expenses, bills, today)
+    cur.execute(
+        """SELECT coalesce(sum(amount),0) AS extra FROM income_entries
+        WHERE user_id=%s AND cycle_id=%s AND received_date BETWEEN %s AND %s""",
+        (user_id, cycle["cycle_id"], cycle["start_date"], today),
+    )
+    extra = cur.fetchone()["extra"]
+    adjusted = {**cycle, "opening_balance": cycle["opening_balance"] + extra}
+    result = summarize(adjusted, expenses, bills, today)
+    spent = result["non_bill_today_cents"]
+    available = result["before_buffer_cents"] + spent
+    allowance = (
+        max(0, available)
+        * (100 - int(cycle["buffer_pct"]))
+        // 100
+        // result["forecast_inputs"]["days_remaining"]
+    )
+    result["today_allowance_cents"] = allowance
+    result["remaining_today_cents"] = min(result["spendable_cents"], allowance - spent)
+    analytics.attach(cur, user_id, cycle, result)
+    return result
 
 
 @router.get("/profile/forecast-inputs")
@@ -173,12 +195,15 @@ def forecast_inputs(user_id: User):
         return dashboard(cur, user_id, active_cycle(cur, user_id))["forecast_inputs"]
 
 
+@router.get("/dashboard")
 @router.get("/insights")
 def insights(user_id: User):
     with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
         lock_user(cur, user_id)
         cycle = active_cycle(cur, user_id)
         result = dashboard(cur, user_id, cycle)
+        if "routine" in result:
+            analytics.reports(cur, user_id, cycle, result)
         profile = result["profile"]
         if profile:
             cur.execute(
@@ -202,5 +227,113 @@ def insights(user_id: User):
         else:
             cur.execute("DELETE FROM user_profile WHERE user_id = %s", (user_id,))
     result["cycle"] = public_cycle(cycle)
-    result["forecast"] = forecast_if_available(result["forecast_inputs"])
+    if "forecast" not in result:
+        result["forecast"] = forecast_if_available(result["forecast_inputs"])
     return result
+
+
+class Entry(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    cycle_id: int = Field(gt=0)
+    amount: Money = Field(gt=0)
+    name: str = Field(default="Savings", min_length=1, max_length=60)
+    goal_id: int | None = Field(default=None, gt=0)
+    target_date: date | None = None
+
+
+@router.post("/finance/{kind}", status_code=201)
+def record_finance(kind: str, body: Entry, user_id: User):
+    with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        lock_user(cur, user_id)
+        cycle = active_cycle(cur, user_id)
+        today = today_my()
+        if (
+            cycle["cycle_id"] != body.cycle_id
+            or not cycle["start_date"] <= today < cycle["next_payday"]
+        ):
+            raise HTTPException(409, "Refresh your pay cycle.")
+        if kind == "income":
+            cur.execute(
+                """INSERT INTO income_entries(user_id,cycle_id,amount,income_type,received_date)
+             VALUES(%s,%s,%s,%s,%s)""",
+                (user_id, body.cycle_id, body.amount, body.name, today),
+            )
+        elif kind == "goal":
+            if body.target_date and body.target_date < today:
+                raise HTTPException(422, "Choose a future target date.")
+            cur.execute(
+                """INSERT INTO savings_goals(user_id,goal_name,target_amount,target_date)
+              VALUES(%s,%s,%s,%s)""",
+                (user_id, body.name, body.amount, body.target_date),
+            )
+        elif kind in ("deposit", "withdrawal"):
+            cur.execute(
+                "SELECT saved FROM v_savings_progress WHERE goal_id=%s AND user_id=%s",
+                (body.goal_id, user_id),
+            )
+            goal = cur.fetchone()
+            if not goal or kind == "withdrawal" and body.amount > goal["saved"]:
+                raise HTTPException(409, "Check the goal and its available savings.")
+            cur.execute(
+                """INSERT INTO savings_transactions(user_id,cycle_id,goal_id,amount,transaction_type,transaction_date)
+              VALUES(%s,%s,%s,%s,%s,%s)""",
+                (user_id, body.cycle_id, body.goal_id, body.amount, kind, today),
+            )
+        else:
+            raise HTTPException(404, "Unknown entry type.")
+    return {"saved": True}
+
+
+@router.patch("/insights/feed/{item}")
+def dismiss(item: int, user_id: User):
+    with get_connection() as conn:
+        if not conn.execute(
+            """UPDATE user_insights SET is_dismissed=true
+            WHERE user_id=%s AND insight_id=%s AND priority>2""",
+            (user_id, item),
+        ).rowcount:
+            raise HTTPException(404, "Recommendation unavailable.")
+    return {"dismissed": True}
+
+
+@router.get("/savings/goals")
+def list_goals(user_id: User):
+    with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return {"goals": analytics.goals(cur, user_id)}
+
+
+@router.get("/forecast")
+def forecast(user_id: User):
+    return {"forecast": insights(user_id)["forecast"]}
+
+
+@router.get("/insights/{report}")
+def report_data(report: str, user_id: User):
+    fields = {
+        "cashflow": ["months"],
+        "spending": ["routine", "by_category", "activity"],
+        "savings": ["goals", "growth"],
+        "feed": ["feed"],
+    }
+    if report not in fields:
+        raise HTTPException(404, "Unknown report.")
+    data = insights(user_id)
+    return {key: data.get(key, []) for key in fields[report]}
+
+
+@router.post("/forecast/simulate")
+def simulate(user_id: User, daily_cut: int = 0, purchase: int = 0):
+    if min(daily_cut, purchase) < 0:
+        raise HTTPException(422, "Use nonnegative sen.")
+    with get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        lock_user(cur, user_id)
+        plan = dashboard(cur, user_id, active_cycle(cur, user_id))
+        f = plan.get("forecast")
+        if not f:
+            return {"projection": []}
+        delta = -purchase
+        points = []
+        for day in f["daily_projection"]:
+            delta += min(day["spend_cents"], daily_cut)
+            points.append(day["balance_cents"] + delta)
+        return {"projection": points}
