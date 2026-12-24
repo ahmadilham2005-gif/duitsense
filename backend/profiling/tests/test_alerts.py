@@ -247,3 +247,32 @@ def test_device_transfer_and_unlink(database):
             assert client.request("DELETE", path.format(uid), json=payload).is_success
             with database() as db:
                 assert db.execute("SELECT user_id FROM notification_devices").fetchall() == expected
+
+
+# Keep the real sender before the database fixture stubs automatic delivery.
+_send_under_test = service.send_push
+
+
+def test_push_envelope_and_sign_out(database, monkeypatch, tmp_path):
+    import firebase_admin
+    from firebase_admin import messaging
+
+    key = tmp_path / "placeholder"
+    key.touch()
+    monkeypatch.setenv("FIREBASE_KEY_PATH", str(key))
+    monkeypatch.setattr(firebase_admin, "get_app", lambda: object())
+    sent = []
+    monkeypatch.setattr(messaging, "send", sent.append)
+    with TestClient(app) as client:
+        uid, _ = account(client, "delivery")
+        path = f"/api/v1/notifications/{uid}/devices"
+        device = {"fid": "synthetic-installation"}
+        assert client.put(path, json=device).is_success
+        _send_under_test(uid, [{"message": "private amount"}])
+        assert len(sent) == 1
+        assert sent[0].fid == device["fid"]
+        assert sent[0].data == {"screen": "alerts", "user_id": str(uid)}
+        assert "private amount" not in sent[0].notification.body
+        assert client.request("DELETE", path, json=device).is_success
+        _send_under_test(uid, [{"message": "after sign out"}])
+        assert len(sent) == 1

@@ -32,6 +32,8 @@ class PushService {
 
   Future<void> _pending = Future.value();
   int? _account;
+  int _generation = 0;
+  bool _retryOnRefresh = false;
   String? _fid;
 
   Future<void> registerForUser(
@@ -40,8 +42,15 @@ class PushService {
     VoidCallback openAlerts,
     VoidCallback showAlert,
   ) async {
-    if (!_ready || _account == uid) return;
+    if (!_ready || (_account == uid && !_retryOnRefresh)) return;
+    _retryOnRefresh = false;
     _account = uid;
+    final generation = ++_generation;
+    bool current() => _account == uid && generation == _generation;
+    await _foreground?.cancel();
+    await _opened?.cancel();
+    await _registrations?.cancel();
+    if (!current()) return;
     void open(RemoteMessage message) {
       if (matchesAccount(_account, uid, message)) {
         openAlerts();
@@ -52,11 +61,13 @@ class PushService {
       final messaging = FirebaseMessaging.instance;
       _opened = FirebaseMessaging.onMessageOpenedApp.listen(open);
       final initial = await messaging.getInitialMessage();
+      if (!current()) return;
       if (initial != null) open(initial);
-      if (_account != uid) return;
       final permission = await messaging.requestPermission();
-      if (_account != uid ||
-          permission.authorizationStatus == AuthorizationStatus.denied) {
+      if (!current()) return;
+      if (permission.authorizationStatus == AuthorizationStatus.denied) {
+        debugPrint('Push permission denied. Enable notifications and refresh.');
+        _retryOnRefresh = true;
         return;
       }
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -64,37 +75,54 @@ class PushService {
           if (matchesAccount(_account, uid, message)) showAlert();
         });
       }
-      await messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-      if (_account != uid) return;
+      if (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS) {
+        await messaging.setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+      if (!current()) return;
+      final registered = Completer<void>();
       _registrations = messaging.onRegistered.listen((fid) {
+        if (!current() || fid.isEmpty) return;
+        if (!registered.isCompleted) registered.complete();
         _pending = _pending.then((_) async {
-          if (_account != uid) return;
+          if (!current()) return;
           try {
             final previous = _fid ?? await _storage.read(key: _key);
-            if (_account != uid) return;
+            if (!current()) return;
             await api.device(uid, fid);
             _fid = fid;
+            if (current()) _retryOnRefresh = false;
+            debugPrint('Push registration saved by DuitSense.');
             await _storage.write(key: _key, value: fid);
             if (previous != null && previous != fid) {
               await api.device(uid, previous, remove: true);
             }
-          } catch (_) {
-            debugPrint('Could not update push registration.');
+          } catch (error) {
+            if (current()) _retryOnRefresh = true;
+            final status = error is ApiError ? error.status : null;
+            debugPrint('Push device sync failed (HTTP $status). Refresh to retry.');
           }
         });
       });
-      await messaging.register();
-    } catch (_) {
-      debugPrint('Device registration unavailable.');
+      // Native auto-init is disabled. Register explicitly after permission.
+      await messaging.register().timeout(const Duration(seconds: 20));
+      if (!current()) return;
+      await registered.future.timeout(const Duration(seconds: 15));
+    } catch (error) {
+      if (!current()) return;
+      _retryOnRefresh = true;
+      final code = error is FirebaseException ? error.code : error.runtimeType;
+      debugPrint('Push registration failed ($code). Refresh to retry.');
     }
   }
 
   Future<void> stop(ApiService api) async {
     final uid = _account;
+    _generation++;
     _account = null;
     await _foreground?.cancel();
     await _opened?.cancel();
@@ -120,6 +148,7 @@ class PushService {
   }
 
   void dispose() {
+    _generation++;
     _account = null;
     _foreground?.cancel();
     _opened?.cancel();

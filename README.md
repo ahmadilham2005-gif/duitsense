@@ -1,6 +1,43 @@
 # DuitSense
 
-## Version 1.0.2+3 · Android repair
+## Startup and liquid glass panels
+
+| Launch preview | Sign-in | Home |
+| --- | --- | --- |
+| <img src="docs/redesign/startup.gif" width="245" alt="Animated mint and indigo rings around the DS logo"> | <img src="docs/redesign/login.png" width="245" alt="Translucent sign-in panel"> | <img src="docs/redesign/home.png" width="245" alt="Daily allowance and glass forecast panels"> |
+
+The DS rings animate while the app initializes. On a fast launch the intro lasts about 1.15 seconds. If account restoration takes longer, the screen continues to show activity until the account, sign-in or recovery screen is ready.
+
+- Refreshing and signing out use the full-screen animation. Smaller rings show progress during authentication, pay-cycle saves, expense and bill entry, payment recording, receipt processing and notification settings or history requests.
+- Reduced motion skips the timed intro and keeps the rings still. High contrast replaces translucent panels with opaque surfaces.
+- The shared [Flutter components](mobile/lib/glass.dart) draw the rings and apply clipped background blur. The looping preview uses Flutter test frames. Actual wait times depend on the device and network.
+
+## Dashboard and visual identity
+
+DuitSense shows how much you can spend each day until payday, after accounting for bills, protected savings and your buffer. Choose **Explore a read-only demo** on the sign-in screen to try the five tabs without creating an account.
+
+| Previous Home | Wide layout | Insights in dark mode |
+| --- | --- | --- |
+| <img src="docs/redesign/before-home.png" width="260" alt="Previous daily limit and spending chart"> | <img src="docs/redesign/wide.png" width="340" alt="Dark layout with sidebar"> | <img src="docs/redesign/insights.png" width="260" alt="Weekly bars and selected Food category"> |
+
+[Previous sign-in](docs/redesign/before-login.png) · [Updated sign-in](docs/redesign/login.png) · [Wide layout](docs/redesign/wide.png)
+
+- Tap the eye to hide amounts on Home. The setting applies to Home only. Signed-in users can add expenses and bills directly from Home.
+- Open Expenses or Insights and tap a category or chart segment to view its total. Tap again to return to the cycle total.
+- The app follows the system appearance. At 950 logical pixels and above, a collapsible sidebar replaces the bottom navigation.
+- Forecasts use the existing server response. The demo has no forecast, so the screenshots show the unavailable state. All screenshots use sample data rendered in Flutter widget tests.
+
+### Brand assets
+
+The [DS mark](mobile/brand/mark.svg) supplies the Flutter logo, Android, iOS, macOS and web icons, [transparent symbol](mobile/brand/symbol.svg) and wordmarks for [light](mobile/brand/wordmark-light.svg) and [dark](mobile/brand/wordmark-dark.svg) surfaces. After editing the mark, run `swift brand/export.swift` from `mobile` on macOS and commit the generated assets together. Rebuild each target to pick up icon changes.
+
+### Redesign verification
+
+From `mobile`, run `flutter pub get`, `flutter analyze`, `flutter test` and, on macOS with Xcode, `flutter build ios --simulator`.
+
+All 21 tests passed and analysis reported no issues. Coverage includes authentication, offline recovery, pay-cycle editing, forecast scenarios, expense entry, alerts, receipt review, Home visibility and wide-screen category selection. The loading tests check delayed startup, reduced motion, high contrast and animation cleanup. The iOS simulator build succeeded. Android runtime, physical devices, live Gmail, push delivery and production API access were not tested in this pass.
+
+## Version 1.0.2+3 · Android setup and test results
 
 DuitSense targets Android and iOS. The API client trims trailing slashes and rejects base URLs with user info, a query or a fragment. Android now skips the Google Services plugin when its local configuration is absent. It uses the DuitSense label, disables Android app backup, and denies cleartext traffic in release. The offline error screen scrolls within the safe area so Retry and Sign out stay accessible in short landscape windows.
 
@@ -8,9 +45,9 @@ Android alerts have a high-importance channel, a monochrome icon and a teal acce
 
 ### Run Android
 
-Use Flutter 3.50.4 with Dart 3.14.4, JDK 21 (Java and Kotlin target 17), Android SDK platforms 34, 35 and 36, build tools 36.0.0, platform tools and NDK 28.2.13676358. The Flutter defaults here target API 36 and support API 24 and later. Keep the included Gradle 9.5.0 wrapper settings, AGP 9.3.1 and Kotlin 2.4.20. Install the components in Android Studio and review SDK licences with `flutter doctor --android-licenses`.
+The Windows emulator run used Flutter 3.50.2, Dart 3.14.2 and JDK 25. The original build configuration used Flutter 3.50.4 with Dart 3.14.4, JDK 21 (Java and Kotlin target 17), Android SDK platforms 34, 35 and 36, build tools 36.0.0, platform tools and NDK 28.2.13676358. The Flutter defaults here target API 36 and support API 24 and later. Keep the included Gradle 9.5.0 wrapper settings, AGP 9.3.1 and Kotlin 2.4.20. Install the components in Android Studio and review SDK licences with `flutter doctor --android-licenses`.
 
-Start the [local PostgreSQL and FastAPI setup](#start-the-api-for-real-accounts) below using a fresh disposable database. Keep the server on loopback. In Device Manager create and boot an API 36 virtual phone. Choose an image with Google Play services for Firebase. For a USB phone, enable USB debugging, authorize your computer and select its ID from `adb devices`. Run these commands from the repository root, choosing one target.
+Start the [local PostgreSQL and FastAPI setup](#start-the-api-for-real-accounts) below using a fresh disposable database. Keep the server on loopback. In Device Manager create and boot a virtual phone (tested on Android 17, API 37). Choose an image with Google Play services for Firebase. For a USB phone, enable USB debugging, authorize your computer and select its ID from `adb devices`. Set EMULATOR_ID or PHONE_ID to the identifier from `flutter devices`. Run the commands for one target from the repository root.
 
 ```sh
 cd mobile
@@ -30,7 +67,15 @@ Follow [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for Google Sign-In 7.2
 
 ### Optional Android push
 
-Register `com.example.duitsense` in the same Firebase project as the server. Put the private client configuration in `mobile/android/app/google-services.json`. Rebuild with `--dart-define=DUITSENSE_PUSH=true` in addition to the API URL. Configure `FIREBASE_KEY_PATH` only on the server and schedule `python -m notifications.run_checks` from backend. On Android 13+ grant notification permission after sign-in and cycle setup. If denied, check Alerts in the app and re-enable notifications in Android Settings before signing in again.
+Register `com.example.duitsense` in Firebase and keep `mobile/android/app/google-services.json` local. Use an emulator with Google Play services. Android auto-registration is disabled. To enable registration, start the local API and launch a fresh debug build from `mobile` with the emulator ID shown by `flutter devices`.
+
+```powershell
+flutter run -d emulator-5554 --dart-define=DUITSENSE_API_URL=http://10.0.2.2:8000/api/v1 --dart-define=DUITSENSE_PUSH=true
+```
+
+Sign in, complete the pay cycle and allow notifications. Look for **Push registration saved by DuitSense.** in the Flutter terminal. This confirms the backend accepted the installation ID. If registration fails, check permissions and refresh Home to retry.
+
+For live delivery, follow the [Firebase QA instructions](tools/local_qa/README.md#optional-live-android-push-check). The default QA server disables sending. With approved credentials for the matching project, run `python tools/local_qa/runner.py serve --firebase` from the repository root instead. Keep the service account key on the server only. Each runner launch creates a fresh disposable database.
 
 Verify a Firebase console message independently from a backend-generated alert. For the latter check device registration, Alerts history and tap routing for the signed-in account. Test background, locked, terminated and offline states, permission denial, refresh, restart, logout and account switching. Keep service credentials and signing files outside Git.
 
@@ -48,14 +93,23 @@ flutter build appbundle --release --dart-define="DUITSENSE_API_URL=${DUITSENSE_A
 
 Run the PostgreSQL tests below with PROFILE_TEST_DATABASE_URL pointing only to a disposable local database. Run `python -m pytest -q` from backend for the full suite.
 
-### Verification on 23 December 2026
+### Android verification · 24 December 2026 (MYT)
 
-- **PASS** Android toolchain in Flutter Doctor, Flutter analysis and 17 Flutter tests. The unrelated desktop, Chrome and network checks in Doctor were not all green.
-- **PASS** Blank PostgreSQL 16.2 installation, FastAPI health and local registration/login checks. Both the profiling and full backend runs passed 28 tests each with no skips. They cover the same cases. Firebase delivery was stubbed.
-- **PASS** With RM590 opening, RM100 protected, 19 days and 5% buffer, the limit endpoint, insights, notification evaluator and SQL view agreed on RM22.00 with RM50 rent due, RM22.00 after payment and RM21.90 after RM2 food. An Android-themed Flutter Home widget rendered the three captured insights responses. This was a host widget test.
-- **PASS** Synthetic receipt redaction, legacy CSV dry run and offline budget sample validation. **NOT IMPLEMENTED** Expense edit/delete routes. Android Gmail review passed the [manual checks](docs/ANDROID_GMAIL_TEST_REPORT.md). Shared parser tests cover synthetic bank, wallet and shop messages, HTML, credits and ambiguous totals. Backend tests cover reviewed receipt submission and duplicate rejection. Research samples never enter the ledger.
-- **BLOCKED** Debug APK and Android end-to-end checks. The API 36 x86_64 emulator appeared in ADB, but Maven access was blocked during compilation. Offline Gradle lacked kotlinx-coroutines-android 1.9.0 and okio-jvm 3.9.1. No APK was installed. Some plugins still warn about deprecated Kotlin Gradle integration.
-- **BLOCKED** Release APK and AAB await an approved HTTPS API base. Live push requires Firebase configuration and a device. **NOT TESTED** Physical phone, production signing, native iOS rerun and the full device matrix. Previous iOS results follow.
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Debug APK | PASS | Built, installed and launched on Android 17 (API 37), x86_64 emulator, Windows 11. |
+| Android integration journey | PASS | Registration, pay-cycle setup, rent payment, Food expense, Insights and Alerts navigation, logout and re-login passed against local FastAPI and PostgreSQL 18.6. The test now selects Home before verifying the displayed limit. |
+| Flutter checks | PASS | Clean analysis and 17 tests passed before the Firebase changes. |
+| Backend | PASS | 29 tests passed with simulated Firebase sending, including device targeting and unlinking. |
+| Firebase registration | PASS | A separate push-enabled run confirmed backend device registration on commit [6475ff5](https://github.com/ahmadilham2005-gif/duitsense/commit/6475ff5). |
+| Live notifications | BLOCKED | Server credentials were unavailable. Foreground delivery, background delivery, tap routing and logout behaviour still need a live test. |
+| Release APK and app bundle | BLOCKED | Awaiting an approved HTTPS API endpoint. Physical Android hardware and production signing remain untested. |
+
+**Budget regression.** With RM590 opening cash, RM100 protected, 19 days left and a 5% buffer, the daily limit started at RM24.50. Reserving RM50 rent reduced it to RM22.00. Paying rent kept it at RM22.00. After RM2 Food, the dashboard showed a RM21.90 limit. The model retained RM538 cash and RM19.90 left today after re-login.
+
+**Cleanup warning.** ADB reported `DELETE_FAILED_INTERNAL_ERROR` during teardown after the assertions passed. The uninstall command targeted `com.example.duitsense` while the QA build uses `com.example.duitsense.localqa`. Cleanup remains unverified.
+
+See [local QA](tools/local_qa/README.md) for the isolated backend and emulator commands. The automated Android journey runs without live push. Android Gmail import passed [separate manual checks](docs/ANDROID_GMAIL_TEST_REPORT.md) before integration. Repeat these checks on the redesigned interface. Expense edit/delete remains unimplemented. Synthetic receipt redaction, CSV dry run and offline budget sample checks passed in the earlier run.
 
 ## Version 1.0.1+2 · iOS and backend
 

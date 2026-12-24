@@ -91,6 +91,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(item.$2), findsOneWidget);
+      expect(find.text('Review email receipts'), findsNothing);
     }
     await tester.tap(find.byTooltip('Exit demo'));
     await tester.pumpAndSettle();

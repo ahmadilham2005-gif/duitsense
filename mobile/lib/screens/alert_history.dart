@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../glass.dart';
+
 import '../profiling/api_service.dart';
 import '../profiling/profile.dart';
 
@@ -49,11 +51,7 @@ class AlertHistory extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
-            IconButton(
-              onPressed: () => _preferences(context),
-              tooltip: 'Notification settings',
-              icon: const Icon(Icons.tune),
-            ),
+            _SettingsButton(open: () => _preferences(context)),
           ],
         ),
         FutureBuilder<List<Json>>(
@@ -65,13 +63,16 @@ class AlertHistory extends StatelessWidget {
                 child: const Text('Could not load alerts. Retry'),
               );
             }
-            if (!snapshot.hasData) return const LinearProgressIndicator();
+            if (snapshot.connectionState == ConnectionState.waiting ||
+                !snapshot.hasData) {
+              return const Center(child: Orbit(label: 'Loading alerts'));
+            }
             if (snapshot.data!.isEmpty) return const Text('No alerts yet.');
             return Column(
               children: [
                 for (final alert in snapshot.data!)
                   ListTile(
-                    contentPadding: EdgeInsets.zero,
+                    contentPadding: const EdgeInsets.all(12),
                     leading: Icon(
                       alert['priority'] == 'urgent'
                           ? Icons.warning_amber
@@ -176,4 +177,32 @@ class _PreferencesState extends State<_Preferences> {
       ],
     );
   }
+}
+
+class _SettingsButton extends StatefulWidget {
+  const _SettingsButton({required this.open});
+  final Future<void> Function() open;
+  @override
+  State<_SettingsButton> createState() => _SettingsButtonState();
+}
+
+class _SettingsButtonState extends State<_SettingsButton> {
+  bool busy = false;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Notification settings',
+    icon: busy
+        ? const Orbit(label: 'Notification settings')
+        : const Icon(Icons.tune),
+    onPressed: busy
+        ? null
+        : () async {
+            setState(() => busy = true);
+            try {
+              await widget.open();
+            } finally {
+              if (mounted) setState(() => busy = false);
+            }
+          },
+  );
 }

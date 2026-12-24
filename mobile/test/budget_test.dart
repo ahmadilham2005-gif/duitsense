@@ -32,6 +32,8 @@ void main() {
   testWidgets(
     'receipt review opens without signing in or saving automatically',
     (tester) async {
+      var refreshed = 0;
+      var loggedOut = 0;
       final api = Recorder();
       addTearDown(api.close);
       await tester.pumpWidget(
@@ -41,7 +43,8 @@ void main() {
             userId: 42,
             data: sampleProfile(),
             name: 'Test',
-            onLogout: () {},
+            onRefresh: () => refreshed++,
+            onLogout: () => loggedOut++,
           ),
         ),
       );
@@ -53,6 +56,20 @@ void main() {
       expect(find.text('Review receipts'), findsOneWidget);
       expect(find.text('Connect test Gmail'), findsOneWidget);
       expect(api.calls.where((call) => call.containsKey('path')), isEmpty);
+      // Simulate receipt route results without connecting a mailbox.
+      for (final result in <bool?>[null, true, false]) {
+        Navigator.pop<bool>(
+          tester.element(find.text('Review receipts')),
+          result,
+        );
+        await tester.pumpAndSettle();
+        expect(refreshed, result == null ? 0 : 1);
+        expect(loggedOut, result == false ? 1 : 0);
+        if (result != false) {
+          await tester.tap(find.text('Review email receipts'));
+          await tester.pumpAndSettle();
+        }
+      }
     },
     variant: TargetPlatformVariant(<TargetPlatform>{
       TargetPlatform.android,
