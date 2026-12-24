@@ -57,6 +57,12 @@ In a second terminal, run `flutter pub get` from `mobile`, then choose the comma
 
 Register an account and set up your pay cycle. Release builds require an HTTPS API URL ending in `/api/v1`.
 
+### Optional Gmail receipt import
+
+Sign in to DuitSense and open **Expenses → Review email receipts**. Check the receipt details before saving. Android supports email text and HTML. Android 15 and newer also read PDFs with embedded text. Image-only receipts are skipped.
+
+See [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for the Web client ID, signing certificate and test inbox configuration. See [Android test results](docs/ANDROID_GMAIL_TEST_REPORT.md) for the integrated checks.
+
 ## Development
 
 - **Flutter** — Run `flutter analyze` and `flutter test` from `mobile`.
