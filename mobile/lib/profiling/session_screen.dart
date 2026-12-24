@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/dashboard_screen.dart';
+import '../screens/receipt_screen.dart';
 import '../screens/login_screen.dart';
 import '../push_service.dart';
 import '../screens/profile_setup_screen.dart';
@@ -35,6 +36,7 @@ class _SessionScreenState extends State<SessionScreen> {
   final push = PushService();
   int? userId;
   int alertOpens = 0;
+  ReceiptSession receipts = ReceiptSession();
 
   @override
   void initState() {
@@ -82,6 +84,18 @@ class _SessionScreenState extends State<SessionScreen> {
     });
   }
 
+  Future<void> _refreshBudget() async {
+    final current = profile;
+    try {
+      final updated = Profile.fromJson(await api.insights());
+      if (mounted && page == _Page.home && profile == current) {
+        setState(() => profile = updated);
+      }
+    } catch (_) {
+      if (mounted && page == _Page.home && profile == current) await _load();
+    }
+  }
+
   Future<void> _load() async {
     signingOut = false;
     show(_Page.loading);
@@ -91,6 +105,7 @@ class _SessionScreenState extends State<SessionScreen> {
       if (!await api.restore()) return show(_Page.login);
       final me = await api.me();
       if (!mounted) return;
+      if (userId != me['user_id']) receipts = ReceiptSession();
       userId = me['user_id'] as int?;
       account = me;
       await display.load(userId);
@@ -140,6 +155,7 @@ class _SessionScreenState extends State<SessionScreen> {
 
   Future<void> _logout([String? message]) async {
     if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
+    receipts = ReceiptSession();
     signingOut = true;
     show(_Page.loading);
     profile = null;
@@ -263,6 +279,7 @@ class _SessionScreenState extends State<SessionScreen> {
             onLogout: _logout,
           ),
           _Page.home => DashboardScreen(
+            receiptSession: receipts,
             api: demo ? null : api,
             data: profile!,
             account: account,
@@ -271,6 +288,7 @@ class _SessionScreenState extends State<SessionScreen> {
             name: name,
             onLogout: _logout,
             onRefresh: demo ? null : _load,
+            onBudgetSaved: demo ? null : _refreshBudget,
             onEdit: demo ? null : () => _edit(create: false),
             onNew: demo ? null : () => _edit(create: true),
           ),

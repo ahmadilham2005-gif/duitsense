@@ -23,16 +23,18 @@ String dashboardAmount(int cents) => display.values['whole'] == true
 
 class DashboardScreen extends StatefulWidget {
   final Profile data;
+  final ReceiptSession? receiptSession;
   final ApiService? api;
   final String name;
   final Json account;
   final int? userId;
   final int alertOpens;
   final VoidCallback onLogout;
-  final VoidCallback? onEdit, onNew, onRefresh;
+  final VoidCallback? onEdit, onNew, onRefresh, onBudgetSaved;
   const DashboardScreen({
     super.key,
     required this.data,
+    this.receiptSession,
     this.api,
     required this.name,
     this.account = const {},
@@ -42,6 +44,7 @@ class DashboardScreen extends StatefulWidget {
     this.onEdit,
     this.onNew,
     this.onRefresh,
+    this.onBudgetSaved,
   });
 
   @override
@@ -105,18 +108,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> entry([Json? payment, bool? isBill]) async {
+  Future<void> entry([Json? payment, bool? isBill, bool income = false]) async {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => BudgetDialog(
         api: widget.api!,
         profile: widget.data,
+        income: income,
         bill: isBill ?? (tab == 2),
         payment: payment,
       ),
     );
-    if (mounted && saved == true) widget.onRefresh?.call();
+    if (mounted && saved == true)
+      (widget.onBudgetSaved ?? widget.onRefresh)?.call();
   }
 
   static const tabs = [
@@ -342,6 +347,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                             ),
+                          if (widget.api != null && tab == 1)
+                            OutlinedButton.icon(
+                              onPressed: () => entry(null, false, true),
+                              icon: const Icon(Icons.south_west),
+                              label: Text(tr('Add income')),
+                            ),
                           if (hidden && tab != 0)
                             ListTile(
                               leading: const Icon(
@@ -365,24 +376,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 icon: const Icon(Icons.mail_outline),
                                 label: Text(tr('Review email receipts')),
                                 onPressed: () async {
-                                  final saved = await Navigator.push<bool>(
+                                  var changed = false;
+                                  final result = await Navigator.push<bool>(
                                     context,
                                     MaterialPageRoute(
                                       builder: (_) => ReceiptScreen(
                                         widget.api!,
                                         data.cycle['cycle_id'],
+                                        session: widget.receiptSession,
+                                        onSaved: () {
+                                          changed = true;
+                                        },
                                       ),
                                     ),
                                   );
-                                  if (mounted && saved == true) {
-                                    widget.onRefresh?.call();
-                                  } else if (mounted && saved == false) {
+                                  if (!mounted) return;
+                                  if (result == false) {
                                     widget.onLogout();
+                                  } else if (changed) {
+                                    (widget.onBudgetSaved ?? widget.onRefresh)
+                                        ?.call();
                                   }
                                 },
                               ),
                             if (tab == 1 || tab == 3) ...[
+                              if (tab == 3 &&
+                                  data.cycle['income_amount'] is num)
+                                ListTile(
+                                  title: Text(
+                                    tr('Income included in opening balance'),
+                                  ),
+                                  trailing: Text(
+                                    dashboardAmount(
+                                      ((data.cycle['income_amount'] as num) *
+                                              100)
+                                          .round(),
+                                    ),
+                                  ),
+                                ),
+                              ListTile(
+                                title: Text(
+                                  tr('Income received after opening'),
+                                ),
+                                trailing: Text(dashboardAmount(data.received)),
+                              ),
                               if (tab == 3) ...[
+                                ListTile(
+                                  title: Text(tr('Protected savings')),
+                                  trailing: Text(
+                                    dashboardAmount(
+                                      data.inputs['protected_savings_cents'],
+                                    ),
+                                  ),
+                                ),
+                                _Forecast(data),
                                 Align(
                                   alignment: Alignment.centerLeft,
                                   child: Icon(
@@ -443,7 +490,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     horizontal: 14,
                                     vertical: 6,
                                   ),
-                                  title: Text(b['name']),
+                                  title: Text(
+                                    "${b['name']} · ${b['category'] ?? 'Bills'}",
+                                  ),
                                   subtitle: Text(
                                     formatDate(DateTime.parse(b['due_date'])),
                                   ),
