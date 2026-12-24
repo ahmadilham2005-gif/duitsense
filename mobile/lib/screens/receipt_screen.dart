@@ -1,3 +1,5 @@
+import 'recurrence.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,6 +23,10 @@ const _scopes = ['https://www.googleapis.com/auth/gmail.readonly'];
 Future<void>? _initialization;
 
 String? receiptDay(String text) {
+  text = text.replaceAllMapped(
+    RegExp(r'\b(\d{1,2})[- ]([A-Za-z]{3,9}),?[- ](\d{4})\b'),
+    (m) => '${m[1]} ${m[2]} ${m[3]}',
+  );
   final matches = RegExp(
     r'\b(?:\d{4}-\d\d-\d\d|\d{1,2}[-/]\d{1,2}[-/]\d{4}|'
     r'\d{1,2} [A-Za-z]{3,9} \d{4}|[A-Za-z]{3,9} \d{1,2}, \d{4})\b',
@@ -80,11 +86,191 @@ bool validReceiptAmount(String value) {
   return RegExp('[1-9]').hasMatch(value);
 }
 
+// Match a completed payment event, not every currency figure in the message.
+Json? _paymentTemplate(String raw) {
+  final text = raw
+      .replaceAll(RegExp(r'[\u200b-\u200f\u2060\ufeff]'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  RegExp pattern(String p) => RegExp(p, caseSensitive: false);
+  bool has(String p) => pattern(p).hasMatch(text);
+  String? get(String p) => pattern(p).firstMatch(text)?.group(1)?.trim();
+  const money =
+      r'(?:RM|MYR)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?![\w,]|\.\d)';
+  const date =
+      r'(\d{4}-\d\d-\d\d|\d{1,2}[-/ ](?:[a-z]{3,9}|\d{1,2}),?[-/ ]\d{4}|[a-z]{3,9} \d{1,2}, \d{4})\b';
+  // Ryt card confirmations place the amount before the merchant.
+  final card = pattern(
+    r'\b' +
+        money +
+        r'\s+was paid at\s+(.{1,100}?)\s+using your\s+.{1,60}?\s+on\s+' +
+        date,
+  ).firstMatch(text);
+  final direct =
+      card ??
+      pattern(
+        r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for)\s+" +
+            money +
+            r'\s+to\s+(.{1,100}?)\s+on\s+' +
+            date,
+      ).firstMatch(text);
+  final payex = pattern(
+    r'your payment of\s+' +
+        money +
+        r'\s+to\s+(.{1,100}?)\s+has been successful',
+  ).firstMatch(text);
+  final stripe =
+      has(r'receipt from .{1,80}?(?:RM|MYR)\s*\d') && has(r'\bamount paid\b');
+  final grab = has(r'made a payment to\b') && has(r'payment summary');
+  final apple =
+      has(r'\binvoice\b') &&
+      has(r'apple account|app store') &&
+      has(r'apple pay|billing and payment|billed to');
+  final gateway = has(
+    r'payment via .{1,45}? has been successful|paid successfully|\breceipt\s+(?:RM|MYR)\s*[\d,.]+\s+paid on',
+  );
+  final discounted =
+      has(r'order date') && has(r'discount') && has(r'subscription');
+  if (direct == null &&
+      payex == null &&
+      !stripe &&
+      !grab &&
+      !apple &&
+      !gateway &&
+      !discounted)
+    return null;
+  final all = pattern(r'\b' + money).allMatches(text).toList();
+  if (all.isEmpty) return null;
+  final totals = pattern(
+    r'\b(?:grand total|total|amount paid)(?:\s*\(MYR\))?\s*[:|]?\s*' + money,
+  ).allMatches(text).toList();
+  final explicit = get(r'\b(?:transaction amount|amount)\s*:?\s*' + money);
+  final value =
+      (direct?[1] ??
+              payex?[1] ??
+              (totals.isNotEmpty ? totals.last[1] : null) ??
+              explicit ??
+              all.first[1])!
+          .replaceAll(',', '');
+  final paid = get(
+    r'\b(?:paid on|transaction date|invoice(?: date)?|order date|date/time)\s*:?\s*(?:[a-z]{3},\s*)?' +
+        date,
+  );
+  final day = receiptDay(direct?[3] ?? paid ?? text);
+  final merchant =
+      direct?[2] ??
+      payex?[2] ??
+      get(
+        r"merchant(?:['\u2019]s)? name\s*:?\s*(.{1,90}?)(?= merchant| transaction| reference|$)",
+      ) ??
+      get(r'receipt from (.{1,70}?)\s*(?=RM\s*\d|MYR\s*\d)') ??
+      get(r'payment to\s+(.{1,90}?)\s+payment method') ??
+      get(r'payment for\s+(.{1,70}?)\s+payment\b') ??
+      get(r'reach out to\s+(.{1,80}?\bsdn\.? bhd\.?)') ??
+      (apple
+          ? (has(r'icloud') ? 'iCloud' : 'Apple App Store')
+          : discounted && has(r'openai|chatgpt')
+          ? 'OpenAI'
+          : 'Unknown merchant');
+  final subscription = has(r'\b(?:monthly|subscription|renews|roblox plus)\b');
+  // Ignore known support links, but keep actual refund and cancellation notices blocked.
+  final statusText = text.replaceAll(
+    pattern(
+      r'\b(?:request a refund|refund policy|cancellation policy|refund help)\b',
+    ),
+    ' ',
+  );
+  final status = pattern(
+    r'\b(?:void|reversal|unsent|overdue|not received|payment due|payment request|not credited|not sent|one.time password|failed|unsuccessful|cancelled|canceled|cancellation|pending|reversed|declined|rejected|refund(?:ed)?|unpaid|scheduled|otp|tac|not paid|not successful|not completed|not processed|not debited|gagal|belum dibayar)\b',
+  ).firstMatch(statusText);
+  int sen(String number) {
+    final parts = number.replaceAll(',', '').split('.');
+    return int.parse(parts.first) * 100 +
+        (parts.length == 1 ? 0 : int.parse(parts.last.padRight(2, '0')));
+  }
+
+  bool same(RegExpMatch m) => sen(m[1]!) == sen(value);
+  if (all.any((m) => m[1]!.length > 15)) return null;
+  final subtotal = get(r'\bsubtotal\s*:?\s*' + money);
+  final tax = get(r'\bSST(?:\s+(?:charged at\s+)?\(?\d+%\)?)?\s*:?\s*' + money);
+  final reconciled =
+      apple &&
+      subtotal != null &&
+      tax != null &&
+      sen(subtotal) + sen(tax) == sen(value) &&
+      same(all.first);
+  // Repeated subject lines are not separate payment records.
+  final multiple =
+      (card != null &&
+          pattern(r'\bwas paid at\b').allMatches(text).length > 1) ||
+      pattern(
+            r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of)\s+(?:RM|MYR)\s*\d",
+          ).allMatches(text).length >
+          1 ||
+      [
+        'transaction id',
+        'payment id',
+        'invoice date',
+        'payment summary',
+        'amount paid',
+        'paid successfully',
+      ].any((marker) => pattern('\\b$marker\\b').allMatches(text).length > 1);
+  final reason =
+      card != null &&
+          has(
+            r'[-(]\s*(?:RM|MYR)\s*\d|\b(?:credited|reversal|declined|reversed|chargeback)\b',
+          )
+      ? 'Check card payment status'
+      : !validReceiptAmount(value)
+      ? 'No positive payment total'
+      : status != null
+      ? 'Check payment status (' + status[0]! + ')'
+      : has(r'\b(?:USD|SGD|GBP|EUR)\s*[\d$]|\d\s*(?:USD|SGD|GBP|EUR)\b')
+      ? 'Another currency appears in this receipt'
+      : card != null && !all.every(same)
+      ? 'Card receipt contains different amounts'
+      : card != null &&
+            has(
+              r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of|debited|sent to|paid to|purchase of|made a payment to)\s+(?:RM|MYR)\s*\d",
+            )
+      ? 'Another payment appears with the card charge'
+      : multiple
+      ? 'More than one payment or invoice'
+      : has(
+          r'\b(?:total|amount paid)(?:\s*\(MYR\))?\s*[:|]?\s*[-(]\s*(?:RM|MYR)\s*\d',
+        )
+      ? 'Negative payment total'
+      : totals.any((m) => !same(m)) || (stripe && !same(all.first))
+      ? 'Payment totals disagree'
+      : (grab && totals.isEmpty) || (apple && totals.isEmpty && !reconciled)
+      ? 'Missing final total'
+      : !stripe && !grab && !apple && !discounted && !all.every(same)
+      ? 'Different amounts found'
+      : discounted
+      ? 'Check the discounted total'
+      : null;
+  return {
+    'direction': 'expense',
+    'amount': value,
+    'currency': 'MYR',
+    'merchant': merchant.trim(),
+    'date': day,
+    'category': subscription
+        ? 'Subscriptions'
+        : suggestCategory(merchant) ?? 'Other',
+    'eligible': reason == null && day != null,
+    if (reason != null) 'reason': reason,
+    if (reason == null && day == null) 'needsDate': true,
+  };
+}
+
 Json? parseReceipt(String text) {
+  final payment = _paymentTemplate(text);
+  if (payment != null) return payment;
   String? extract(String p) =>
       RegExp(p, caseSensitive: false).firstMatch(text)?.group(1)?.trim();
   if (!RegExp(
-    r'\b(receipt|transaction|payment|paid|debited|credited|refund|transfer|income|salary|received|deposit|deposited|cashback|total|purchase|wang diterima|bayaran diterima|dikreditkan|gaji diterima)\b',
+    r'\b(receipt|invoice|transaction|payment|paid|debited|credited|refund|transfer|income|salary|received|deposit|deposited|cashback|total|purchase|wang diterima|bayaran diterima|dikreditkan|gaji diterima)\b',
     caseSensitive: false,
   ).hasMatch(text)) {
     return null;
@@ -96,7 +282,7 @@ Json? parseReceipt(String text) {
   if (amounts.isEmpty) return null;
   final amount = amounts.first;
   final unsafe = RegExp(
-    r'\b(failed|unsuccessful|declined|pending|cancelled|canceled|reversed|'
+    r'\b(cancellation|failed|unsuccessful|declined|pending|cancelled|canceled|reversed|'
     r'void|otp|tac|promotion|promo|statement|balance|credit|not credited|not received|'
     r'request(?:ed)?|reminder|unpaid|not (?:completed|processed|debited|paid|sent)|'
     r'cashback available|belum dibayar|gagal|tidak dikreditkan|'
@@ -121,7 +307,7 @@ Json? parseReceipt(String text) {
   final currency = amount[1]!.toUpperCase();
   final merchant =
       extract(
-        r'(?:merchant|paid to|payer|received from|sender|employer|vendor|shop(?=\s*:))\s*:?\s*([^\n|]{1,60})',
+        r"(?:merchant(?:['\u2019]s)?(?:\s+name)?|paid to|payer|received from|sender|employer|vendor|shop(?=\s*:))\s*:?\s*([^\n|]{1,60})",
       ) ??
       (direction == 'income' ? 'Gmail income' : 'Unknown merchant');
   final category =
@@ -174,6 +360,8 @@ Json? parseReceipt(String text) {
     'category': category,
     'currency': currency,
     'direction': direction,
+    if (direction == 'transfer')
+      'reason': 'Transfer direction unclear. Verify who paid whom.',
     'eligible':
         valid &&
         (direction == 'expense' || direction == 'income') &&
@@ -187,7 +375,15 @@ String receiptHtml(String raw) {
   doc
       .querySelectorAll('script,style,noscript,iframe')
       .forEach((element) => element.remove());
-  for (final e in doc.querySelectorAll('br,p,div,tr,td')) {
+  for (final e in doc.querySelectorAll('[hidden], [style]')) {
+    if (e.attributes.containsKey('hidden') ||
+        RegExp(
+          r'(?:^|;)\s*display\s*:\s*none\b',
+          caseSensitive: false,
+        ).hasMatch(e.attributes['style'] ?? ''))
+      e.remove();
+  }
+  for (final e in doc.querySelectorAll('br,p,div,tr,td,th')) {
     e.append(html.parseFragment('\n'));
   }
   return doc.body?.text ?? '';
@@ -446,7 +642,7 @@ class _ReceiptState extends State<ReceiptScreen> {
       if (!mounted) return;
       session.account = user;
       final page = await _fetch('', headers, {
-        'q': 'newer_than:30d {receipt transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
+        'q': 'newer_than:30d {receipt invoice duitnow transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
         'maxResults': '10',
       });
       var skipped = 0;
@@ -497,7 +693,7 @@ class _ReceiptState extends State<ReceiptScreen> {
           }
         }
       }
-      notice = rows.isEmpty ? 'No new supported receipts found.' : 'Verify all fields before saving. Only single-amount MYR transactions with a valid date can be saved.';
+      notice = rows.isEmpty ? 'No new supported receipts found.' : 'Verify all fields before saving. Check the final MYR amount and payment date.';
       if (unreadableImages > 0) {
         notice += ' Images skipped or unreadable: $unreadableImages.';
       }
@@ -548,6 +744,7 @@ class _ReceiptState extends State<ReceiptScreen> {
           'payer': row['merchant'],
         } else ...{
           'expense_date': row['date'],
+          if (row['recurring'] != null) 'recurring': row['recurring'],
           'category': row['category'],
         },
         'amount': row['amount'],
@@ -665,6 +862,11 @@ class ReceiptPreview extends StatefulWidget {
 
 class ReceiptPreviewState extends State<ReceiptPreview> {
   bool get income => widget.row['direction'] == 'income';
+  final repeat = RepeatPlan();
+  String get providerName => widget.row['merchant'] == 'Unknown merchant'
+      ? ''
+      : widget.row['merchant'];
+  final repeatForm = GlobalKey<FormState>();
   bool editing = false;
   final form = GlobalKey<FormState>();
   late String category = widget.row['category'];
@@ -694,11 +896,24 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
           Text(
             "${day.isEmpty ? 'Unknown date' : day} · ${income ? 'Income' : category}",
           ),
-          if (widget.row['eligible'] != true)
+          if (widget.row['eligible'] != true && widget.row['needsDate'] != true)
             Text(
-              "Review only · ${widget.row['direction']} · cannot confirm a single transaction",
+              "Review only - ${widget.row['reason'] ?? widget.row['direction'] + ': cannot confirm a single transaction'}",
             )
           else ...[
+            if (widget.row['needsDate'] == true && day.isEmpty)
+              const Text(
+                'Enter the payment date in Edit details before saving.',
+              ),
+            if (!income && billCategoryName(category))
+              Form(
+                key: repeatForm,
+                child: RepeatFields(
+                  repeat,
+                  providerName,
+                  disabled: widget.busy,
+                ),
+              ),
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: widget.busy
@@ -718,7 +933,12 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
                         );
                         return;
                       }
+                      if (repeatForm.currentState?.validate() == false) return;
                       widget.save({
+                        if (!income &&
+                            billCategoryName(category) &&
+                            repeat.frequency != 'ONCE')
+                          'recurring': repeat.fields(providerName),
                         ...widget.row,
                         'category': category,
                         'amount': amount,

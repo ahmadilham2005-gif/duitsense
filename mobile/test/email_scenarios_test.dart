@@ -233,10 +233,15 @@ void main() {
         income ? 'Confirm and save income' : 'Confirm and save expense',
       );
       await t.ensureVisible(label);
+      await t.pumpAndSettle();
       await t.tap(label);
       await t.pump();
       expect(api.path, income ? 'income' : 'receipts');
       expect(api.payload['cycle_id'], 7);
+      expect(
+        api.payload['recurring'],
+        income ? null : {'name': 'TNB', 'frequency': 'MONTHLY'},
+      );
       expect(api.payload['fingerprint'], 'a' * 64);
       expect(
         api.payload[income ? 'payer' : 'category'],
@@ -268,13 +273,13 @@ void main() {
                   ),
                 ),
               ),
-              child: const Text('Expenses'),
+              child: const Text('Flow'),
             ),
           ),
         ),
       ),
     );
-    await t.tap(find.text('Expenses'));
+    await t.tap(find.text('Flow'));
     await t.pumpAndSettle();
     final dynamic state = t.state(find.byType(ReceiptScreen));
     final expense = parseReceipt('Payment RM25\nMerchant: TNB\n2026-12-24')!
@@ -293,7 +298,7 @@ void main() {
       await t.tap(button);
       await t.pumpAndSettle();
       expect(find.byType(ReceiptScreen), findsOneWidget);
-      expect(find.text('Expenses'), findsNothing);
+      expect(find.text('Flow'), findsNothing);
       expect(button, findsNothing);
       expect(api.path, type == 'expense' ? 'receipts' : 'income');
       expect(state.busy, false);
@@ -304,7 +309,7 @@ void main() {
     expect(count, 2);
     await t.pageBack();
     await t.pumpAndSettle();
-    expect(find.text('Expenses'), findsOneWidget);
+    expect(find.text('Flow'), findsOneWidget);
     session.clear();
     expect(session.saved, isEmpty);
   });

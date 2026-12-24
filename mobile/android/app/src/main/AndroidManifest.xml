@@ -5,6 +5,7 @@
     <application
         android:label="DuitSense"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/device_data_rules"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"

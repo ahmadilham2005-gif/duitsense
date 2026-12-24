@@ -1,3 +1,6 @@
+import 'recurrence.dart';
+import '../local_receipts/photo_input.dart';
+import '../local_receipts/receipt_history.dart';
 import '../language.dart';
 import '../preferences.dart';
 import 'settings.dart';
@@ -127,6 +130,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => BudgetDialog(
+        userId: widget.userId,
         api: widget.api!,
         profile: widget.data,
         income: income,
@@ -159,7 +163,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   static const tabs = [
     ('Home', Icons.home_outlined, Icons.home),
-    ('Expenses', Icons.receipt_long_outlined, Icons.receipt_long),
+    ('Flow', Icons.receipt_long_outlined, Icons.receipt_long),
     ('Bills', Icons.event_note_outlined, Icons.event_note),
     ('Insights', Icons.insights_outlined, Icons.insights),
     ('Alerts', Icons.notifications_outlined, Icons.notifications),
@@ -441,6 +445,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               )
                             else ...[
                               if (tab == 1 &&
+                                  supportsPhotos &&
+                                  widget.api != null &&
+                                  widget.userId != null)
+                                TextButton.icon(
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: Text(tr('Expense history & receipts')),
+                                  onPressed: () => openHistory(
+                                    context,
+                                    widget.api!,
+                                    widget.userId!,
+                                  ),
+                                ),
+                              if (tab == 1 &&
                                   widget.api != null &&
                                   !kIsWeb &&
                                   (defaultTargetPlatform ==
@@ -547,6 +564,80 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           )
                                         : null,
                                   ),
+                                if (data.rows('later_bills').isNotEmpty) ...[
+                                  const Divider(),
+                                  Text(
+                                    tr('Recurring after this cycle'),
+                                    style: text.titleLarge,
+                                  ),
+                                  for (final b in data.rows('later_bills'))
+                                    ListTile(
+                                      title: Text(b['name']),
+                                      subtitle: Text(
+                                        "${tr(b['frequency'])}  ${formatDate(DateTime.parse(b['due_date']))}",
+                                      ),
+                                      trailing: Text(
+                                        dashboardAmount(b['amount_cents']),
+                                      ),
+                                    ),
+                                ],
+                                if (widget.api != null) ...[
+                                  const Divider(),
+                                  Text(
+                                    tr('Track a saved expense'),
+                                    style: text.titleLarge,
+                                  ),
+                                  if (!data.raw.containsKey('bill_candidates'))
+                                    Text(
+                                      tr(
+                                        'Restart the updated receipt API and refresh to load saved expenses.',
+                                      ),
+                                    )
+                                  else if (data
+                                      .rows('bill_candidates')
+                                      .isEmpty) ...[
+                                    Text(
+                                      tr(
+                                        'No unlinked Bills & Utilities or Subscriptions expenses in this account and pay cycle.',
+                                      ),
+                                    ),
+                                    if (supportsPhotos)
+                                      TextButton.icon(
+                                        icon: const Icon(Icons.mail_outline),
+                                        label: Text(
+                                          tr('Review email receipts'),
+                                        ),
+                                        onPressed: () =>
+                                            reviewReceipts(context, widget),
+                                      ),
+                                  ],
+                                  if (widget.onRefresh != null)
+                                    TextButton.icon(
+                                      onPressed: widget.onRefresh,
+                                      icon: const Icon(Icons.refresh),
+                                      label: Text(tr('Refresh saved expenses')),
+                                    ),
+                                  for (final e in data.rows('bill_candidates'))
+                                    ListTile(
+                                      title: Text(
+                                        e['merchant'] ?? e['category'],
+                                      ),
+                                      subtitle: Text(
+                                        "${e['date']}  ${dashboardAmount(e['amount_cents'])}",
+                                      ),
+                                      trailing: IconButton(
+                                        icon: const Icon(Icons.repeat),
+                                        tooltip: tr('Track as recurring'),
+                                        onPressed: () => linkBill(
+                                          context,
+                                          widget.api!,
+                                          data,
+                                          e,
+                                          widget.onRefresh,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ],
                               if (tab == 4) ...[
                                 if (history != null)

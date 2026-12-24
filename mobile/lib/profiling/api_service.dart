@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -43,8 +45,10 @@ class ApiService {
     body: body,
   );
   Future<void> logout() async {
+    final offline = _offlineKey;
     _token = null;
     await _storage.delete(key: _key);
+    if (offline != null) await _storage.delete(key: offline);
   }
 
   Future<void> authenticate(String? name, String email, String password) async {
@@ -75,6 +79,24 @@ class ApiService {
 
   Future<Json> updateProfile(Json data) =>
       _request('PUT', '/auth/me', body: data);
+  Future<Json> manualHistory() => _request('GET', '/budget/expenses/manual');
+
+  // Tie offline access to the last validated session, never to a global user.
+  String? get _offlineKey => _token == null
+      ? null
+      : 'offline.' + sha256.convert(utf8.encode('$base:$_token')).toString();
+  Future<void> rememberOwner(int id) async {
+    final key = _offlineKey;
+    if (key != null) await _storage.write(key: key, value: '$id');
+  }
+
+  Future<int?> offlineOwner() async {
+    final key = _offlineKey;
+    return key == null
+        ? null
+        : int.tryParse(await _storage.read(key: key) ?? '');
+  }
+
   Future<Json> expenses() => _request('GET', '/auth/expenses');
   Future<Json> me() => _request('GET', '/auth/me');
 
@@ -164,6 +186,18 @@ class ApiService {
           .timeout(const Duration(seconds: 12));
       final status = response.statusCode;
       if (status < 200 || status >= 300) {
+        if (status == 422 && body?['recurring'] != null) {
+          final error = jsonDecode(utf8.decode(response.bodyBytes));
+          if (error is Map &&
+              error['detail'] is String &&
+              const {
+                'Check the existing bill name and frequency.',
+                'No nearby bill date. Check the bill or save as one-off.',
+                'This bill occurrence is already paid.',
+              }.contains(error['detail'])) {
+            throw ApiError(error['detail'] as String, status);
+          }
+        }
         final message = switch (status) {
           401 =>
             signedIn ? 'Please sign in again.' : 'Incorrect email or password.',

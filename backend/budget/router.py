@@ -1,6 +1,6 @@
 """Budget writes share the profile's account lock and pay cycle."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +9,7 @@ from profiling.insights import cents
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
-from .schedule import schedule
+from .schedule import recurring_category, schedule
 
 router = APIRouter(prefix="/api/v1/budget", tags=["budget"])
 
@@ -19,12 +19,24 @@ class Action(BaseModel):
     cycle_id: int = Field(gt=0)
 
 
+class Recurrence(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    frequency: Literal["WEEKLY", "MONTHLY", "YEARLY"]
+
+
 class Expense(Action):
+    recurring: Recurrence | None = None
     is_exceptional: bool = False
     payment_method: str | None = Field(default=None, max_length=40)
     amount: profile.Money = Field(gt=0)
     category: str = Field(min_length=1, max_length=50)
     expense_date: date | None = None
+
+
+class ManualExpense(Expense):
+    merchant: str | None = Field(default=None, max_length=100)
+    request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class Income(Action):
@@ -75,6 +87,7 @@ def record(
     merchant=None,
     payment_method=None,
     is_exceptional=False,
+    request_id=None,
 ):
     cur.execute(
         """SELECT category_id,archived FROM category WHERE (user_id=%s OR user_id IS NULL)
@@ -102,6 +115,16 @@ def record(
         source,
         payment_method,
     )
+    if request_id:
+        cur.execute(
+            """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,
+                   payment_method,merchant,is_exceptional,request_id)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING expense_id""",
+            (*values, merchant, is_exceptional, request_id),
+        )
+        expense_id = cur.fetchone()["expense_id"]
+        cur.execute("DELETE FROM user_profile WHERE user_id=%s", (uid,))
+        return {"expense_id": expense_id, "amount_cents": cents(amount)}
     if is_exceptional:
         cur.execute(
             """INSERT INTO expense(user_id,cycle_id,expense_date,amount,category_id,source,payment_method,merchant,is_exceptional)
@@ -135,13 +158,109 @@ def bills(db: Session):
     return {"bills": limit(db)["upcoming_bills"]}
 
 
+def track_paid(cur, uid, cycle, day, amount, category, plan):
+    """Called under the account lock, in the same transaction as the expense."""
+    if not recurring_category(category):
+        raise HTTPException(422, "Choose Bills & Utilities or Subscriptions.")
+    cur.execute(
+        """SELECT bill_id,frequency FROM bill WHERE user_id=%s AND is_active='Y'
+           AND lower(trim(name))=lower(%s) AND frequency <> 'ONCE'""",
+        (uid, plan.name),
+    )
+    matches = cur.fetchall()
+    if len(matches) > 1 or (matches and matches[0]["frequency"] != plan.frequency):
+        raise HTTPException(422, "Check the existing bill name and frequency.")
+    if matches:
+        bill = matches[0]["bill_id"]
+    else:
+        cur.execute(
+            """INSERT INTO bill(user_id,name,amount,frequency,next_due_date,is_active,category_name)
+               VALUES(%s,%s,%s,%s,%s,'Y',%s) RETURNING bill_id""",
+            (uid, plan.name, amount, plan.frequency, day, category),
+        )
+        bill = cur.fetchone()["bill_id"]
+    schedule(cur, uid, cycle["next_payday"])
+    # Include paid dates when matching so a duplicate cannot pay next month.
+    cur.execute(
+        """SELECT due_date,status FROM bill_payment WHERE bill_id=%s
+           ORDER BY abs(due_date-%s::date),due_date LIMIT 1""", (bill, day),
+    )
+    nearest = cur.fetchone()
+    window = {"WEEKLY": 3, "MONTHLY": 14, "YEARLY": 31}[plan.frequency]
+    if not nearest or abs((nearest["due_date"] - day).days) > window:
+        raise HTTPException(422, "No nearby bill date. Check the bill or save as one-off.")
+    if nearest["status"] != "UNPAID":
+        raise HTTPException(422, "This bill occurrence is already paid.")
+    due = nearest["due_date"]
+    cur.execute(
+        """UPDATE bill_payment SET status='PAID',paid_on=%s,amount=%s
+           WHERE bill_id=%s AND due_date=%s""", (day, amount, bill, due),
+    )
+    # Early payment of the first date after payday still needs a successor.
+    schedule(cur, uid, max(cycle["next_payday"], due + timedelta(days=1)))
+    cur.execute(
+        """UPDATE bill_payment SET amount=%s WHERE bill_id=%s AND due_date>%s
+           AND status='UNPAID'""", (amount, bill, due),
+    )
+    cur.execute(
+        """UPDATE bill SET amount=%s,category_name=%s,next_due_date=(
+           SELECT min(due_date) FROM bill_payment WHERE bill_id=%s AND status='UNPAID')
+           WHERE bill_id=%s AND user_id=%s""", (amount, category, bill, bill, uid),
+    )
+
+
+class LinkExpense(Action):
+    recurring: Recurrence
+
+
+@router.post("/expenses/{expense_id}/track")
+def link_expense(expense_id: int, body: LinkExpense, db: Session):
+    cur, uid, cycle, _ = db
+    check(body, cycle)
+    cur.execute(
+        """SELECT e.amount,e.expense_date,c.name AS category FROM expense e
+           JOIN category c USING(category_id) WHERE e.expense_id=%s AND e.user_id=%s
+           AND e.cycle_id=%s AND e.source IN ('MANUAL','GMAIL') FOR UPDATE OF e""",
+        (expense_id, uid, body.cycle_id),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(409, "No matching unlinked expense.")
+    track_paid(cur, uid, cycle, row["expense_date"], row["amount"], row["category"], body.recurring)
+    cur.execute("UPDATE expense SET source='BILL',merchant=%s WHERE expense_id=%s AND user_id=%s",
+                (body.recurring.name, expense_id, uid))
+    cur.execute("DELETE FROM user_profile WHERE user_id=%s", (uid,))
+    return {"expense_id": expense_id}
+
+
 @router.post("/expenses", status_code=201)
-def expense(body: Expense, db: Session):
+def expense(body: ManualExpense, db: Session):
     cur, uid, cycle, today = db
     check(body, cycle)
+    # The account lock in session serializes concurrent retries. No photo
+    # metadata is needed to recover a committed financial transaction.
+    key = body.request_id if isinstance(body, ManualExpense) else None
+    if key:
+        cur.execute(
+            """SELECT e.expense_id,e.cycle_id,e.amount,e.expense_date,e.merchant,
+                      e.payment_method,e.is_exceptional,c.name AS category
+               FROM expense e LEFT JOIN category c USING(category_id)
+               WHERE e.user_id=%s AND e.request_id=%s""", (uid, key),
+        )
+        prior = cur.fetchone()
+        if prior:
+            if any(prior[k] != getattr(body, k) for k in (
+                "cycle_id", "amount", "merchant", "payment_method", "is_exceptional"
+            )) or (body.expense_date and prior["expense_date"] != body.expense_date) or (
+                prior["category"] or ""
+            ).lower() != body.category.lower():
+                raise HTTPException(409, "Expense already saved with different details.")
+            return {"expense_id": prior["expense_id"], "amount_cents": cents(prior["amount"])}
     day = body.expense_date or today
     if not cycle["start_date"] <= day <= today:
         raise HTTPException(422, "Use a date in this cycle through today.")
+    if body.recurring:
+        track_paid(cur, uid, cycle, day, body.amount, body.category, body.recurring)
     return record(
         cur,
         uid,
@@ -149,9 +268,11 @@ def expense(body: Expense, db: Session):
         day,
         body.amount,
         body.category,
-        "GMAIL" if isinstance(body, Receipt) else "MANUAL",
+        "BILL" if body.recurring else "GMAIL" if isinstance(body, Receipt) else "MANUAL",
         payment_method=body.payment_method,
         is_exceptional=body.is_exceptional,
+        merchant=body.merchant if isinstance(body, ManualExpense) else (body.recurring.name if body.recurring else None),
+        request_id=key,
     )
 
 
@@ -232,3 +353,17 @@ def income(body: Income, db: Session):
          "GMAIL" if body.fingerprint else "MANUAL"),
     )
     return {"amount_cents": cents(body.amount)}
+
+@router.get("/expenses/manual")
+def manual_history(user_id: profile.User):
+    """Account-owned expense references across cycles, including pre-upgrade rows."""
+    with profile.get_connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT e.expense_id,e.expense_date,e.merchant,e.request_id,
+                      e.amount,coalesce(c.name,'Other') AS category
+               FROM expense e LEFT JOIN category c ON e.category_id=c.category_id
+                 AND (c.user_id IS NULL OR c.user_id=e.user_id)
+               WHERE e.user_id=%s AND (e.source='MANUAL' OR (e.source='BILL' AND e.request_id IS NOT NULL))
+               ORDER BY e.expense_date DESC,e.expense_id DESC""", (user_id,),
+        )
+        return {"items": cur.fetchall()}
