@@ -53,6 +53,7 @@ REVOKE ALL ON public.app_session,public.feedback FROM anon,authenticated;
         + (root / "008_income.sql").read_text().replace("BEGIN;", "").replace("COMMIT;", "")
         + alerts
         + insights
+        + (root / "011_historical_receipts.sql").read_text().replace("BEGIN;", "").replace("COMMIT;", "")
         + """
 ALTER TABLE duitsense.savings_goals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON duitsense.savings_goals FROM PUBLIC,anon,authenticated;

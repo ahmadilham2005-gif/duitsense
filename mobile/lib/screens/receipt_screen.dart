@@ -86,13 +86,25 @@ bool validReceiptAmount(String value) {
   return RegExp('[1-9]').hasMatch(value);
 }
 
+// Remove informational fields before either payment or income extraction.
+final _informationalMoney = RegExp(
+  r'\b(?:(?:available|current|new|remaining|account)(?: account)? balance|baki (?:akaun|semasa|tersedia)|'
+  r'(?:protected|insured|covered)(?:\s+by\s+PIDM)?\s+up\s+to|'
+  r'dilindungi(?:\s+oleh\s+PIDM)?\s+sehingga|'
+  r'PIDM\s+protection(?:\s+(?:limit|up to))?|'
+  r'(?:PIDM|deposit insurance|daily transfer|daily spending|daily transaction|card spending|credit|transaction)\s+(?:protection\s+)?limit)\s*[:=|]?\s*'
+  r'(?:RM|MYR)\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\s*\.\s*\d{1,2})?(?![\w,]|\s*\.\s*\d)'
+  r'(?!\s*(?:was paid|paid|debited|sent|charged)\b)',
+  caseSensitive: false,
+);
+
 // Match a completed payment event, not every currency figure in the message.
 Json? _paymentTemplate(String raw) {
   final text = raw
       .replaceAll(RegExp(r'[\u200b-\u200f\u2060\ufeff]'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAllMapped(
-        RegExp(r'\b(RM|MYR)\s*(\d+)\.\s+(\d\d)\b', caseSensitive: false),
+        RegExp(r'\b(RM|MYR)\s*(\d+)\s*\.\s*(\d\d)\b', caseSensitive: false),
         (m) => '${m[1]!}${m[2]!}.${m[3]!}',
       )
       .trim();
@@ -197,6 +209,9 @@ Json? _paymentTemplate(String raw) {
 
   bool same(RegExpMatch m) => sen(m[1]!) == sen(value);
   if (all.any((m) => m[1]!.length > 15)) return null;
+  final cardConflicts = card == null
+      ? <RegExpMatch>[]
+      : all.where((m) => !same(m)).toList();
   final subtotal = get(r'\bsubtotal\s*:?\s*' + money);
   final tax = get(r'\bSST(?:\s+(?:charged at\s+)?\(?\d+%\)?)?\s*:?\s*' + money);
   final reconciled =
@@ -215,7 +230,11 @@ Json? _paymentTemplate(String raw) {
       timedCards.length > 1 &&
       timedCards.length ==
           pattern(r'\bwas paid at\b').allMatches(text).length &&
-      timedCards.map((m) => m[0]).toSet().length == 1 &&
+      timedCards
+              .map((m) => m[0]!.replaceFirst(pattern(r'^(?:RM|MYR)\s*'), ''))
+              .toSet()
+              .length ==
+          1 &&
       pattern(r'\b(?:fwd:|forwarded message)').allMatches(text).length <= 1;
   final multiple =
       (card != null &&
@@ -245,8 +264,8 @@ Json? _paymentTemplate(String raw) {
       ? 'Check payment status (${status[0]!})'
       : has(r'\b(?:USD|SGD|GBP|EUR)\s*[\d$]|\d\s*(?:USD|SGD|GBP|EUR)\b')
       ? 'Another currency appears in this receipt'
-      : card != null && !all.every(same)
-      ? 'Card receipt contains different amounts'
+      : cardConflicts.isNotEmpty
+      ? 'Another amount was found (MYR ${cardConflicts.first[1]}). Check the original email.'
       : card != null &&
             has(
               r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of|debited|sent to|paid to|purchase of|made a payment to)\s+(?:RM|MYR)\s*\d",
@@ -262,7 +281,12 @@ Json? _paymentTemplate(String raw) {
       ? 'Payment totals disagree'
       : (grab && totals.isEmpty) || (apple && totals.isEmpty && !reconciled)
       ? 'Missing final total'
-      : !stripe && !grab && !apple && !discounted && !all.every(same)
+      : card == null &&
+            !stripe &&
+            !grab &&
+            !apple &&
+            !discounted &&
+            !all.every(same)
       ? 'Different amounts found'
       : discounted
       ? 'Check the discounted total'
@@ -282,9 +306,58 @@ Json? _paymentTemplate(String raw) {
   };
 }
 
-Json? parseReceipt(String text) {
-  final payment = _paymentTemplate(text);
+Json? _subscriptionCancellation(String raw) {
+  final text = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+  RegExp rx(String source) => RegExp(source, caseSensitive: false);
+  if (!rx(
+    r'\b(?:subscription renewal cancellation|subscription cancellation|subscription (?:has been |was |is )?cancell?ed|auto[- ]renewal (?:has been |is )?disabled)\b',
+  ).hasMatch(text))
+    return null;
+  final plans = rx(
+    r'\bsubscription\s*:?\s+((?:(?!\bsubscription\b)[^:]){1,80}?)\s+price\s*:?\s*(?:RM|MYR)\s*([\d,.]+)\s*/\s*month\b',
+  ).allMatches(text).toList();
+  final plan = plans.length == 1 ? plans.single : null;
+  final name = plan?[1]?.trim();
+  final amount = plan?[2]?.replaceAll(',', '');
+  final expires = rx(
+    r'\bexpires on\s*:?\s*(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?([a-z]+ \d{1,2}, \d{4}|\d{4}-\d\d-\d\d|\d{1,2} [a-z]+ \d{4})\b',
+  ).firstMatch(text);
+  final day = expires == null ? null : receiptDay(expires[1]!);
+  final verified =
+      name != null &&
+      name.isNotEmpty &&
+      amount != null &&
+      validReceiptAmount(amount) &&
+      day != null &&
+      !rx(
+        r'\b(?:failed|pending|unsuccessful|reactivated|not canceled|not cancelled|cancellation request|payment successful|amount paid)\b',
+      ).hasMatch(text);
+  return {
+    'direction': 'cancellation',
+    'eligible': false,
+    'merchant': name ?? 'Subscription',
+    'amount': amount,
+    'date': day,
+    'canCheck': verified,
+  };
+}
+
+Json? parseReceipt(String raw) {
+  final content = raw.replaceAll(_informationalMoney, ' ');
+  final cancellation = _subscriptionCancellation(content);
+  if (cancellation != null) return cancellation;
+  final payment = _paymentTemplate(content);
   if (payment != null) return payment;
+  // A labelled card method describes how the customer paid. Keep
+  // standalone credit notices and payment status warnings intact.
+  final text = content.replaceAll(
+    RegExp(
+      r'\bpayment\s*method\s*[:|=-]?\s*credit(?:\s*(?:/|or)\s*debit)?\s*card\b',
+      caseSensitive: false,
+    ),
+    ' ',
+  );
+
   String? extract(String p) =>
       RegExp(p, caseSensitive: false).firstMatch(text)?.group(1)?.trim();
   if (!RegExp(
@@ -298,14 +371,6 @@ Json? parseReceipt(String text) {
     caseSensitive: false,
   ).allMatches(text).toList();
   if (amounts.isEmpty) return null;
-  // Ignore labelled balances and protection limits regardless of value.
-  final nonPaymentLabel = RegExp(
-    r'\b(?:(?:available|current|new|remaining|account)(?: account)? balance|baki (?:akaun|semasa|tersedia)|'
-    r'(?:protected|insured|covered)(?:\s+by\s+PIDM)?\s+up\s+to|'
-    r'dilindungi(?:\s+oleh\s+PIDM)?\s+sehingga|'
-    r'(?:PIDM|deposit insurance|daily transfer|transaction)\s+(?:protection\s+)?limit)\s*[:=]?\s*$',
-    caseSensitive: false,
-  );
   final incoming = RegExp(
     r'\b(?:credited|income|salary|deposit(?:ed)?|received|dikreditkan|diterima|incoming transfer)\b',
     caseSensitive: false,
@@ -317,23 +382,7 @@ Json? parseReceipt(String text) {
         r'\b(?:refund(?:ed)?|debit(?:ed)?|paid to|sent to|purchase|withdrawal|reversal|chargeback|not received|not credited|will be|to be|expected|requested)\b',
         caseSensitive: false,
       ).hasMatch(text);
-  final candidates = <RegExpMatch>[];
-  final clean = StringBuffer();
-  var cursor = 0;
-  for (final m in amounts) {
-    final prefix = text.substring(cursor, m.start);
-    final label = incomingOnly ? nonPaymentLabel.firstMatch(prefix) : null;
-    if (label == null) {
-      candidates.add(m);
-      clean.write(text.substring(cursor, m.end));
-    } else {
-      clean.write(prefix.substring(0, label.start));
-      clean.write(' ');
-    }
-    cursor = m.end;
-  }
-  clean.write(text.substring(cursor));
-  final amount = candidates.isEmpty ? amounts.first : candidates.first;
+  final amount = amounts.first;
   final warning = RegExp(
     r'\b(cancellation|failed|unsuccessful|declined|pending|cancelled|canceled|reversed|'
     r'void|otp|tac|promotion|promo|statement|balance|credit|not credited|not received|'
@@ -342,7 +391,7 @@ Json? parseReceipt(String text) {
     r'not successful|rejected|scheduled|overdue|due|unsent|not paid|bill payment)\b|'
     r'one.time password|[-−(]\s*(?:RM|MYR)|(?:RM|MYR)\s*[-−(]',
     caseSensitive: false,
-  ).firstMatch(clean.toString());
+  ).firstMatch(text);
   final direction =
       RegExp(r'\brefund(?:ed|s)?\b', caseSensitive: false).hasMatch(text)
       ? 'refund'
@@ -360,8 +409,12 @@ Json? parseReceipt(String text) {
   final currency = amount[1]!.toUpperCase();
   final merchant =
       extract(
+        r'\bpayment to\s+([^\n|]{1,60}?)\s*[:|]?\s*(?=(?:RM|MYR)\s*\d)',
+      ) ??
+      extract(
         r"(?:merchant(?:['\u2019]s)?(?:\s+name)?|paid to|payer|received from|sender|employer|vendor|shop(?=\s*:))\s*:?\s*([^\n|]{1,60})",
       ) ??
+      extract(r'\bservice\s+items?\s*[:|]?\s*([^\n|]{1,60}?)\s+billing\b') ??
       (direction == 'income' ? 'Gmail income' : 'Unknown merchant');
   final category =
       suggestCategory(merchant) ??
@@ -420,18 +473,15 @@ Json? parseReceipt(String text) {
           ).allMatches(text).length >
           1;
   final repeatedAmount =
-      candidates.length == 2 &&
+      amounts.length == 2 &&
       RegExp(
         r'\b(?:transaction )?amount\s*[:=]?\s*$',
         caseSensitive: false,
-      ).hasMatch(text.substring(candidates.first.end, candidates.last.start)) &&
-      double.tryParse(candidates.last[2]!.replaceAll(',', '')) ==
+      ).hasMatch(text.substring(amounts.first.end, amounts.last.start)) &&
+      double.tryParse(amounts.last[2]!.replaceAll(',', '')) ==
           double.tryParse(value);
   final resolved =
-      amounts.length == 1 && candidates.isNotEmpty ||
-      multiIncome &&
-          !separateCredits &&
-          (candidates.length == 1 || repeatedAmount);
+      amounts.length == 1 || multiIncome && !separateCredits && repeatedAmount;
   return {
     'merchant': merchant,
     'amount': value,
@@ -447,8 +497,6 @@ Json? parseReceipt(String text) {
       'reason': 'Only MYR is supported.'
     else if (warning != null)
       'reason': 'Check the message for “${warning[0]!.trim()}”.'
-    else if (candidates.isEmpty)
-      'reason': 'Only an account balance was found.'
     else if (multiIncome && separateCredits)
       'reason': 'Multiple incoming payments detected.'
     else if (amounts.length != 1 && !resolved)
@@ -478,7 +526,7 @@ String receiptHtml(String raw) {
   for (final e in doc.querySelectorAll('[hidden], [style]')) {
     if (e.attributes.containsKey('hidden') ||
         RegExp(
-          r'(?:^|;)\s*display\s*:\s*none\b',
+          r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all)\b',
           caseSensitive: false,
         ).hasMatch(e.attributes['style'] ?? '')) {
       e.remove();
@@ -574,13 +622,41 @@ class ReceiptSession {
   }
 }
 
-Map<String, String> receiptQuery(bool rytOnly, String? token) => {
-  if (token != null && token.isNotEmpty) 'pageToken': token,
-  'q': rytOnly
-      ? 'newer_than:30d {from:rytbank.my "Ryt Bank" "was paid at" "Ryt Credit" subject:"card payment completed"}'
-      : 'newer_than:30d {receipt invoice duitnow transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
-  'maxResults': '10',
-};
+Map<String, String> receiptQuery(
+  bool rytOnly,
+  String? token, {
+  bool older = false,
+}) {
+  final period = older ? 'older_than:30d' : 'newer_than:30d';
+  return {
+    if (token != null && token.isNotEmpty) 'pageToken': token,
+    'q': rytOnly
+        ? '$period {from:rytbank.my "Ryt Bank" "was paid at" "Ryt Credit" subject:"card payment completed"}'
+        : '$period {receipt invoice "subscription renewal cancellation" "subscription cancellation" "subscription has been canceled" "subscription has been cancelled" "auto-renewal disabled" duitnow transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
+    'maxResults': '10',
+  };
+}
+
+// Continue past empty or already reviewed pages without scanning an entire inbox.
+Future<String?> scanReceiptPages({
+  required bool older,
+  required String? token,
+  required Future<Json> Function(String? token) fetch,
+  required Future<bool> Function(List messages) review,
+}) async {
+  final seen = <String?>{};
+  for (var page = 0; page < (older ? 3 : 1); page++) {
+    seen.add(token);
+    final result = await fetch(token);
+    final found = await review(
+      (result['messages'] as List? ?? []).take(10).toList(),
+    );
+    token = result['nextPageToken'] as String?;
+    if (token == null || token.isEmpty || seen.contains(token)) return null;
+    if (found) break;
+  }
+  return token;
+}
 
 class ReceiptScreen extends StatefulWidget {
   final ApiService api;
@@ -652,7 +728,7 @@ class _ReceiptState extends State<ReceiptScreen> {
   }
 
   String notice =
-      'Use a dedicated test Gmail inbox. Read-only access checks up to ten matching messages. Only confirmed transaction fields and a duplicate check ID leave this device for DuitSense.';
+      'Use a dedicated test Gmail inbox. Read-only access checks 10 messages at a time, up to 30 for older scans. Only confirmed transaction fields and a duplicate check ID leave this device for DuitSense.';
   @override
   void dispose() {
     rows.clear();
@@ -703,14 +779,20 @@ class _ReceiptState extends State<ReceiptScreen> {
 
   String? nextPage;
   bool rytOnly = false;
-  Future<void> connect({bool ryt = false, bool more = false}) async {
+  bool olderOnly = false;
+  Future<void> connect({
+    bool ryt = false,
+    bool more = false,
+    bool older = false,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
       if (!more || !connected) {
-        rows.clear();
+        if (!older || !connected) rows.clear();
         nextPage = null;
         rytOnly = ryt;
+        olderOnly = older;
       }
       notice = 'Checking receipts…';
     });
@@ -728,7 +810,7 @@ class _ReceiptState extends State<ReceiptScreen> {
             title: Text(tr('Confirm test inbox')),
             content: Text(
               tr(
-                'Check up to ten messages from ${user.email}? Only use a dedicated test mailbox.',
+                'Check 10 messages per page (up to 30 for older scans) from ${user.email}? Only use a dedicated test mailbox.',
               ),
             ),
             actions: [
@@ -759,65 +841,92 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       if (!mounted) return;
       session.account = user;
-      final page = await _fetch(
-        '',
-        headers,
-        receiptQuery(rytOnly, more ? nextPage : null),
+      var checked = 0,
+          duplicates = 0,
+          skipped = 0,
+          unreadableImages = 0,
+          unmatchedImages = 0;
+      final added = <Json>[];
+      final token = await scanReceiptPages(
+        older: olderOnly,
+        token: more ? nextPage : null,
+        fetch: (cursor) => _fetch(
+          '',
+          headers,
+          receiptQuery(rytOnly, cursor, older: olderOnly),
+        ),
+        review: (messages) async {
+          for (final message in messages) {
+            if (!mounted) return true;
+            setState(() => notice = 'Checking Gmail message ${++checked}…');
+            final id = message['id'] as String;
+            final full = await _fetch('/$id', headers, {'format': 'full'});
+            Json? row;
+            try {
+              if (full['payload'] is! Json) continue;
+              final sources = <String>{};
+              final text = await receiptBody(
+                full['payload'],
+                sources: sources,
+                onImageSkipped: () => unreadableImages++,
+                attachment: (key) => _fetch('/$id/attachments/$key', headers),
+              );
+              final headersList = full['payload']['headers'] as List? ?? [];
+              final subject = headersList
+                  .whereType<Json>()
+                  .where(
+                    (h) => h['name']?.toString().toLowerCase() == 'subject',
+                  )
+                  .map((h) => h['value'])
+                  .join(' ');
+              row = parseReceipt('$subject\n$text');
+              if (row == null && sources.contains('Image OCR'))
+                unmatchedImages++;
+              if (row != null) {
+                row['source'] = sources.isEmpty
+                    ? 'Email text'
+                    : sources.join(' + ');
+              }
+            } on FormatException {
+              continue;
+            } on PlatformException {
+              skipped++;
+              continue;
+            } on TypeError {
+              continue;
+            }
+            if (!mounted) return true;
+            if (row != null) {
+              final fingerprint = sha256
+                  .convert(utf8.encode('${user.id}/$id'))
+                  .toString();
+              if (session.saved.contains(fingerprint) ||
+                  rows.any((r) => r['fingerprint'] == fingerprint) ||
+                  added.any((r) => r['fingerprint'] == fingerprint)) {
+                duplicates++;
+              } else {
+                added.add({...row, 'fingerprint': fingerprint});
+              }
+            }
+          }
+          return added.isNotEmpty;
+        },
       );
-      final previousCount = rows.length;
-      var skipped = 0;
-      var unreadableImages = 0;
-      var unmatchedImages = 0;
-      for (final message in (page['messages'] as List? ?? []).take(10)) {
-        if (!mounted) return;
-        final id = message['id'] as String;
-        final full = await _fetch('/$id', headers, {'format': 'full'});
-        Json? row;
-        try {
-          if (full['payload'] is! Json) continue;
-          final sources = <String>{};
-          final text = await receiptBody(
-            full['payload'],
-            sources: sources,
-            onImageSkipped: () => unreadableImages++,
-            attachment: (key) => _fetch('/$id/attachments/$key', headers),
-          );
-          final headersList = full['payload']['headers'] as List? ?? [];
-          final subject = headersList
-              .whereType<Json>()
-              .where((h) => h['name']?.toString().toLowerCase() == 'subject')
-              .map((h) => h['value'])
-              .join(' ');
-          row = parseReceipt('$subject\n$text');
-          if (row == null && sources.contains('Image OCR')) unmatchedImages++;
-          if (row != null) {
-            row['source'] = sources.isEmpty
-                ? 'Email text'
-                : sources.join(' + ');
-          }
-        } on FormatException {
-          continue;
-        } on PlatformException {
-          skipped++;
-          continue;
-        } on TypeError {
-          continue;
-        }
-        if (!mounted) return;
-        if (row != null) {
-          final fingerprint = sha256
-              .convert(utf8.encode('${user.id}/$id'))
-              .toString();
-          if (!session.saved.contains(fingerprint) &&
-              !rows.any((r) => r['fingerprint'] == fingerprint)) {
-            rows.add({...row, 'fingerprint': fingerprint});
-          }
-        }
+      if (!mounted) return;
+      nextPage = token;
+      rows.insertAll(olderOnly ? 0 : rows.length, added);
+      if (checked == 0) {
+        notice = olderOnly
+            ? 'No matching Gmail messages older than 30 days. Gmail uses the email date, not the payment date.'
+            : 'No matching Gmail messages.';
+      } else if (added.isEmpty) {
+        notice = 'Checked $checked messages. No new readable receipts.';
+        if (duplicates > 0) notice += ' Already listed or saved: $duplicates.';
+      } else {
+        notice =
+            'Found ${added.length} new receipts in $checked messages. Verify the amount and date before saving.';
       }
-      nextPage = page['nextPageToken'] as String?;
-      notice = rows.length == previousCount
-          ? 'No new supported receipts on this page.'
-          : 'Verify all fields before saving. Check the final MYR amount and payment date.';
+      if (nextPage != null) notice += ' Tap Load older emails to continue.';
       if (unreadableImages > 0) {
         notice += ' Images skipped or unreadable: $unreadableImages.';
       }
@@ -827,10 +936,10 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       if (skipped > 0) notice += ' Some attachments could not be read.';
     } on TimeoutException {
-      if (!more) rows.clear();
+      if (!more && !older) rows.clear();
       notice = 'Gmail timed out. Check your connection and retry.';
     } on http.ClientException {
-      if (!more) rows.clear();
+      if (!more && !older) rows.clear();
       notice = 'Cannot reach Gmail. Check your network and retry.';
     } on GoogleSignInException catch (e) {
       session.clear();
@@ -839,10 +948,10 @@ class _ReceiptState extends State<ReceiptScreen> {
           ? 'Sign-in cancelled. Retry or check the Android signing configuration.'
           : 'Google sign-in could not finish (${e.code.name}). Check the invited test account and try again.';
     } on ApiError catch (e) {
-      rows.clear();
+      if (!connected) rows.clear();
       notice = e.message;
     } catch (_) {
-      rows.clear();
+      if (!connected) rows.clear();
       notice = 'Could not read receipts. Check access and try again.';
     } finally {
       if (mounted) {
@@ -859,26 +968,49 @@ class _ReceiptState extends State<ReceiptScreen> {
     if (session.saved.contains(fingerprint)) return;
     setState(() => saving = busy = true);
     try {
-      final start = widget.cycleStart;
-      if (start != null && (row['date'] as String).compareTo(start) < 0) {
-        throw ApiError(
-          'Payment predates the active cycle, which starts on $start. Only payments in this cycle can be saved.',
-        );
+      final cancellation = row['direction'] == 'cancellation';
+      if (cancellation) {
+        if (row['canCheck'] != true) return;
+        final result = await widget.api.budget('subscriptions/cancellation', {
+          'cycle_id': widget.cycle,
+          'fingerprint': fingerprint,
+          'name': row['merchant'],
+          'expires_on': row['date'],
+          'amount': row['amount'],
+          if (row['match'] != null) 'bill_id': row['match']['bill_id'],
+        });
+        if (!mounted) return;
+        if (result['cancelled'] != true) {
+          row.remove('saveError');
+          row.remove('match');
+          if (result['bill_id'] != null) {
+            row['match'] = result;
+          } else {
+            row['saveError'] =
+                result['message'] ?? 'Could not verify the subscription.';
+          }
+          return;
+        }
       }
+      final start = widget.cycleStart;
+      final historical =
+          start != null && (row['date'] as String).compareTo(start) < 0;
       final income = row['direction'] == 'income';
-      await widget.api.budget(income ? 'income' : 'receipts', {
-        'cycle_id': widget.cycle,
-        'fingerprint': row['fingerprint'],
-        if (income) ...{
-          'received_on': row['date'],
-          'payer': row['merchant'],
-        } else ...{
-          'expense_date': row['date'],
-          if (row['recurring'] != null) 'recurring': row['recurring'],
-          'category': row['category'],
-        },
-        'amount': row['amount'],
-      });
+      if (!cancellation)
+        await widget.api.budget(income ? 'income' : 'receipts', {
+          'cycle_id': widget.cycle,
+          'fingerprint': row['fingerprint'],
+          if (income) ...{
+            'received_on': row['date'],
+            'payer': row['merchant'],
+          } else ...{
+            'expense_date': row['date'],
+            if (!historical && row['recurring'] != null)
+              'recurring': row['recurring'],
+            'category': row['category'],
+          },
+          'amount': row['amount'],
+        });
       if (mounted) {
         session.saved.add(fingerprint);
         rows.removeWhere((item) => item['fingerprint'] == fingerprint);
@@ -888,7 +1020,15 @@ class _ReceiptState extends State<ReceiptScreen> {
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text(income ? 'Income saved' : 'Expense saved'),
+              content: Text(
+                cancellation
+                    ? 'Stopped tracking this subscription'
+                    : historical
+                    ? 'Saved to monthly history'
+                    : income
+                    ? 'Income saved'
+                    : 'Expense saved',
+              ),
               duration: const Duration(seconds: 1),
             ),
           );
@@ -937,7 +1077,7 @@ class _ReceiptState extends State<ReceiptScreen> {
                   title: Text(tr(notice)),
                   subtitle: const Text(
                     'Optional read-only Gmail access reads income, payments, images and PDFs from the last '
-                    '30 days. Review before saving. Skip bills already recorded. '
+                    '30 days by default. Older scans check up to 30 messages per tap. Review before saving. Skip bills already recorded. '
                     'Disconnect here to revoke access or use your Google Account.',
                   ),
                 ),
@@ -956,6 +1096,10 @@ class _ReceiptState extends State<ReceiptScreen> {
                     TextButton(
                       onPressed: busy ? null : () => connect(ryt: true),
                       child: const Text('Scan Ryt Bank only'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : () => connect(older: true),
+                      child: const Text('Scan emails older than 30 days'),
                     ),
                     if (nextPage != null)
                       TextButton(
@@ -976,12 +1120,57 @@ class _ReceiptState extends State<ReceiptScreen> {
                   key: ObjectKey(row),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: ReceiptPreview(
-                      key: ObjectKey(row),
-                      row: row,
-                      busy: busy,
-                      save: save,
-                    ),
+                    child: row['direction'] == 'cancellation'
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Subscription cancellation',
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                              Text(
+                                row['merchant'],
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (row['amount'] != null)
+                                Text("RM ${row['amount']} per month"),
+                              if (row['date'] != null)
+                                Text("Access expires on ${row['date']}"),
+                              const Text(
+                                'No new charge. Previous payments stay in your history.',
+                              ),
+                              if (row['saveError'] != null)
+                                Text(row['saveError']),
+                              if (row['match'] case final Json bill) ...[
+                                Text(
+                                  "DuitSense bill: ${bill['name']} • Next due ${bill['next_due_date']}",
+                                ),
+                                const Text(
+                                  'Confirm to stop reminders and future budget reservations in DuitSense. This does not contact the provider.',
+                                ),
+                              ],
+                              if (row['canCheck'] == true)
+                                FilledButton(
+                                  onPressed: busy ? null : () => save(row),
+                                  child: Text(
+                                    row['match'] == null
+                                        ? 'Check matching bill'
+                                        : 'Confirm cancellation',
+                                  ),
+                                )
+                              else
+                                const Text(
+                                  'Review only. Check the plan, price and expiry in the original email.',
+                                ),
+                            ],
+                          )
+                        : ReceiptPreview(
+                            key: ObjectKey(row),
+                            cycleStart: widget.cycleStart,
+                            row: row,
+                            busy: busy,
+                            save: save,
+                          ),
                   ),
                 ),
             ],
@@ -995,11 +1184,13 @@ class _ReceiptState extends State<ReceiptScreen> {
 class ReceiptPreview extends StatefulWidget {
   const ReceiptPreview({
     required super.key,
+    this.cycleStart,
     required this.row,
     required this.busy,
     required this.save,
   });
 
+  final String? cycleStart;
   final Json row;
   final bool busy;
   final Future<void> Function(Json) save;
@@ -1009,6 +1200,10 @@ class ReceiptPreview extends StatefulWidget {
 }
 
 class ReceiptPreviewState extends State<ReceiptPreview> {
+  bool get historical =>
+      day.isNotEmpty &&
+      widget.cycleStart != null &&
+      day.compareTo(widget.cycleStart!) < 0;
   bool get income => widget.row['direction'] == 'income';
   final repeat = RepeatPlan();
   String get providerName => widget.row['merchant'] == 'Unknown merchant'
@@ -1092,7 +1287,14 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
               const Text(
                 'Enter the payment date in Edit details before saving.',
               ),
-            if (!income && billCategoryName(category))
+            if (historical)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text(
+                  'This will appear in Insights for the original month and will not change your current budget.',
+                ),
+              ),
+            if (!historical && !income && billCategoryName(category))
               Form(
                 key: repeatForm,
                 child: RepeatFields(
@@ -1122,7 +1324,8 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
                       }
                       if (repeatForm.currentState?.validate() == false) return;
                       widget.save({
-                        if (!income &&
+                        if (!historical &&
+                            !income &&
                             billCategoryName(category) &&
                             repeat.frequency != 'ONCE')
                           'recurring': repeat.fields(providerName),

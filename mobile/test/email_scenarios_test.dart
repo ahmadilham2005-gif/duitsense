@@ -13,11 +13,109 @@ class Capture extends ApiService {
   Future<Json> budget(String p, Json body) async {
     path = p;
     payload = body;
+    if (p == 'subscriptions/cancellation')
+      return body.containsKey('bill_id')
+          ? {'cancelled': true}
+          : {'bill_id': 55, 'name': 'Roblox', 'next_due_date': '2027-01-16'};
     return {};
   }
 }
 
 void main() {
+  const cancellation =
+      'Subscription Renewal Cancellation\nThis email confirms that your subscription has been canceled.\nSubscription Roblox Plus\nPrice RM23.90/month\nExpires on Friday, January 15, 2027';
+  testWidgets(
+    'Roblox cancellation requires a matching bill and confirmation, never an expense',
+    (t) async {
+      final api = Capture();
+      await t.pumpWidget(MaterialApp(home: ReceiptScreen(api, 7)));
+      final dynamic state = t.state(find.byType(ReceiptScreen));
+      final row = parseReceipt(cancellation)!..['fingerprint'] = 'f' * 64;
+      expect(row['merchant'], 'Roblox Plus');
+      expect(row['amount'], '23.90');
+      expect(row['date'], '2027-01-15');
+      state.setState(() {
+        state.rows.add(row);
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Confirm and save expense'), findsNothing);
+      expect(api.path, isNull);
+      for (final label in ['Check matching bill', 'Confirm cancellation']) {
+        final button = find.text(label);
+        await t.ensureVisible(button);
+        await t.pumpAndSettle();
+        await t.tap(button);
+        await t.pumpAndSettle();
+        expect(api.path, 'subscriptions/cancellation');
+        expect(
+          api.payload['bill_id'],
+          label == 'Check matching bill' ? null : 55,
+        );
+      }
+      expect(state.rows, isEmpty);
+    },
+  );
+  test('pending cancellations cannot change a bill and a paid receipt stays an expense', () {
+    expect(parseReceipt('$cancellation Pending')!['canCheck'], false);
+    expect(
+      parseReceipt(
+        'Receipt from Roblox RM23.90 Paid on December 16, 2026 Roblox Plus Amount paid RM23.90',
+      )!['direction'],
+      'expense',
+    );
+  });
+
+  test('only the payment or credit is counted, in either order', () {
+    const info =
+        'Available balance RM300.00\nDaily transaction limit RM5,000.00\nPIDM protection RM250,000.00';
+    const date = '2026-12-23';
+    expect(parseReceipt('Transaction notification\n$info\n$date'), isNull);
+    for (final currency in ['RM', 'MYR']) {
+      final payment = 'Payment to OpenAI ' + currency + '91.80';
+      for (final text in ['$payment\n$info\n$date', '$info\n$payment\n$date']) {
+        final row = parseReceipt(text)!;
+        expect(row['eligible'], true, reason: row.toString());
+        expect(row['merchant'], 'OpenAI');
+        expect(row['direction'], 'expense');
+        expect(row['amount'], '91.80');
+      }
+      final credit = parseReceipt(
+        '$info\nPayment received ' + currency + '10.00\n$date',
+      )!;
+      expect(credit['direction'], 'income');
+      expect(credit['amount'], '10.00');
+      expect(credit['eligible'], true);
+    }
+  });
+
+  testWidgets('confirm the Ryt card amount once for a historical expense', (
+    t,
+  ) async {
+    final api = Capture();
+    await t.pumpWidget(
+      MaterialApp(home: ReceiptScreen(api, 7, cycleStart: '2026-12-24')),
+    );
+    final dynamic state = t.state(find.byType(ReceiptScreen));
+    final row = parseReceipt(
+      'MYR 91.80 was paid at OPENAI* CHATGPT CREDIT using your Main Account '
+      'on 23/12/2026, 2:39 PM (GMT+8). Available balance RM300.00\nDaily transaction limit RM5,000.00\nPIDM protection RM250,000.00',
+    )!..['fingerprint'] = 'c' * 64;
+    state.setState(() {
+      state.rows.add(row);
+    });
+    await t.pumpAndSettle();
+    final button = find.text('Confirm and save expense');
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    expect(api.path, isNull);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(api.path, 'receipts');
+    expect(api.payload['amount'], '91.80');
+    expect(api.payload['expense_date'], '2026-12-23');
+    expect(find.text('Confirm and save expense'), findsNothing);
+  });
+
   test('income distinguishes labelled balances and ambiguous payments', () {
     Json read(String body) => parseReceipt('$body\n2026-12-25')!;
     expect(
@@ -77,22 +175,28 @@ void main() {
     expect(api.payload['amount'], '10.00');
   });
 
-  testWidgets('receipt before active cycle explains the date without posting', (
-    t,
-  ) async {
-    final api = Capture();
-    await t.pumpWidget(
-      MaterialApp(home: ReceiptScreen(api, 7, cycleStart: '2026-12-20')),
-    );
-    final dynamic state = t.state(find.byType(ReceiptScreen));
-    final row = parseReceipt('Payment MYR62.90 19 Dec 2026')!
-      ..['fingerprint'] = 'a' * 64;
-    state.rows.add(row);
-    await state.save({...row});
-    await t.pump();
-    expect(api.path, isNull);
-    expect(row['saveError'], contains('2026-12-20'));
-  });
+  testWidgets(
+    'older receipt posts the original date without a recurring schedule',
+    (t) async {
+      final api = Capture();
+      await t.pumpWidget(
+        MaterialApp(home: ReceiptScreen(api, 7, cycleStart: '2026-12-20')),
+      );
+      final dynamic state = t.state(find.byType(ReceiptScreen));
+      final row = parseReceipt('Payment MYR62.90 19 Dec 2026')!
+        ..['fingerprint'] = 'a' * 64;
+      state.rows.add(row);
+      await state.save({
+        ...row,
+        'recurring': {'name': 'Cinema'},
+      });
+      await t.pump();
+      expect(api.path, 'receipts');
+      expect(api.payload['expense_date'], '2026-12-19');
+      expect(api.payload.containsKey('recurring'), false);
+      expect(api.payload['cycle_id'], 7);
+    },
+  );
   TestWidgetsFlutterBinding.ensureInitialized();
   const day = '2026-12-24';
   for (final entry in {

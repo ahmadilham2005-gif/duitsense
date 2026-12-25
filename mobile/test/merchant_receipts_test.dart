@@ -3,6 +3,93 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'older scan skips empty pages and stops when a receipt is found',
+    () async {
+      final calls = <String?>[];
+      final next = await scanReceiptPages(
+        older: true,
+        token: null,
+        fetch: (cursor) async {
+          calls.add(cursor);
+          return {
+            'messages': cursor == null ? [] : ['receipt'],
+            'nextPageToken': calls.length.toString(),
+          };
+        },
+        review: (messages) async => messages.isNotEmpty,
+      );
+      expect(calls, [null, '1']);
+      expect(next, '2');
+    },
+  );
+  test(
+    'older scan preserves continuation after 30 unsupported messages',
+    () async {
+      int count = 0;
+      final next = await scanReceiptPages(
+        older: true,
+        token: 'start',
+        fetch: (cursor) async => {
+          'messages': List.filled(10, 'unmatched'),
+          'nextPageToken': 'page$count',
+        },
+        review: (messages) async {
+          count += messages.length;
+          return false;
+        },
+      );
+      expect(count, 30);
+      expect(next, 'page20');
+    },
+  );
+  test('no matching messages ends the scan', () async {
+    expect(
+      await scanReceiptPages(
+        older: true,
+        token: null,
+        fetch: (_) async => {},
+        review: (messages) async => messages.isNotEmpty,
+      ),
+      isNull,
+    );
+  });
+
+  test('Fiuu card method is not a credit notice', () {
+    const receipt =
+        'Fwd: Payment Success for [123]\nDate: Sat, 19 Dec 2026 at 10:40 AM\n'
+        'PAYMENT SUCCESSFUL\nMYR 8.90\nService Items ZUS Coffee billing\n'
+        'Payment Method Credit/Debit Card\nOrder Number 123\n'
+        'Authorized Date/Time 2026-12-19 10:39:20';
+    for (final method in [
+      'Credit/Debit Card',
+      'Credit Card',
+      'CREDIT / DEBIT CARD',
+    ]) {
+      final row = parseReceipt(
+        receipt.replaceFirst('Credit/Debit Card', '\n' + method),
+      )!;
+      expect(row['eligible'], true, reason: row.toString());
+      expect(row['merchant'], 'ZUS Coffee');
+      expect(row['amount'], '8.90');
+      expect(row['date'], '2026-12-19');
+      expect(row['direction'], 'expense');
+    }
+    for (final extra in [
+      'Credit',
+      'Refund issued',
+      'Failed',
+      'Pending',
+      'RM20.00',
+    ]) {
+      expect(parseReceipt('$receipt\n$extra')?['eligible'], isNot(true));
+    }
+    expect(
+      parseReceipt('Payment Method Credit/Debit Card MYR 8.90 2026-12-19'),
+      isNull,
+    );
+  });
+
+  test(
     'Ryt search keeps the filter when paging and resets for a full scan',
     () {
       final first = receiptQuery(true, null);
@@ -10,6 +97,10 @@ void main() {
       expect(first.containsKey('pageToken'), false);
       expect(receiptQuery(true, 'next'), {...first, 'pageToken': 'next'});
       expect(receiptQuery(false, null)['q'], contains('invoice'));
+      expect(receiptQuery(false, null)['q'], startsWith('newer_than:30d '));
+      final older = receiptQuery(false, 'page2', older: true);
+      expect(older['q'], startsWith('older_than:30d '));
+      expect(older['pageToken'], 'page2');
     },
   );
   test('review explains the specific reason', () {
@@ -54,7 +145,25 @@ void main() {
       expect(repeated['amount'], '91.80');
       expect(repeated['merchant'], row['merchant']);
     }
+    for (final currency in ['RM', 'MYR ', 'myr']) {
+      final statement = line.replaceFirst('RM91.80', currency + '91 . 80');
+      final parsed = parseReceipt(
+        'Available balance MYR 120.00 $statement Protected by PIDM up to RM250,000 per depositor',
+      )!;
+      expect(parsed['eligible'], true, reason: parsed.toString());
+      expect(parsed['amount'], '91.80');
+      expect(parsed['date'], '2026-12-23');
+    }
+    expect(parseReceipt('$msg MYR ' + line.substring(2))!['eligible'], true);
+    expect(
+      parseReceipt(
+        receiptHtml('<div style="visibility:hidden">MYR 5</div><p>$line</p>'),
+      )!['eligible'],
+      true,
+    );
     for (final unsafe in [
+      'Total MYR90.00',
+      'Available balance RM30.00 Amount paid MYR30.00',
       msg.replaceFirst('OPENAI* CHATGPT CREDIT', 'Another Merchant'),
       msg.replaceFirst('2:39 PM', '3:21 PM'),
       'You paid RM91.80 to Example on 23/12/2026',

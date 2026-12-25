@@ -559,6 +559,42 @@ def test_alerts_and_receipts(database, monkeypatch):
             )
 
 
+def test_historical_imports(database):
+    old = "2026-11-19"
+    with database() as db:
+        sql = HERE.parents[1] / "database/postgres/004_import.sql"
+        db.execute(sql.read_text().split("ALTER TABLE")[0].replace("public.", ""))
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        user = api.post("auth/register", json={
+            "display_name": "History", "email": "history@example.org", "password": "test-password"
+        }).json()
+        api.headers.update({"Authorization": "Bearer " + user["access_token"]})
+        cid = api.post("profile/cycle", json=BODY).json()["cycle_id"]
+        before = api.get("insights").json()["remaining_today_cents"]
+        payment = dict(cycle_id=cid, amount="62.90", category="Other",
+                       fingerprint="d"*64, expense_date=old)
+        received = dict(cycle_id=cid, amount="10", payer="Test", received_on=old)
+        assert api.post("budget/income", json=received).status_code == 422
+        assert api.post("budget/receipts", json=payment).status_code == 201
+        assert api.post("budget/receipts", json=payment).status_code == 409
+        received["fingerprint"] = "e"*64
+        assert api.post("budget/income", json=received).status_code == 201
+        assert api.post("budget/income", json=received).status_code == 409
+        with database() as db:
+            assert db.execute("SELECT cycle_id,expense_date FROM expense").fetchone() == (None, date.fromisoformat(old))
+            assert db.execute("SELECT cycle_id,received_date FROM income_entries").fetchone() == (None, date.fromisoformat(old))
+            prior = db.execute(
+                """INSERT INTO pay_cycle(user_id,income_amount,opening_balance,protected_savings,
+                   buffer_pct,start_date,next_payday,is_active) VALUES (%s,0,0,0,5,'2026-11-20',
+                   '2026-12-04','N') RETURNING cycle_id""", (user["user_id"],)
+            ).fetchone()[0]
+        payment.update(expense_date="2026-12-03", fingerprint="f"*64)
+        assert api.post("budget/receipts", json=payment).status_code == 201
+        with database() as db:
+            assert db.execute("SELECT count(*) FROM expense WHERE cycle_id=%s", (prior,)).fetchone()[0] == 1
+        assert api.get("insights").json()["remaining_today_cents"] == before
+
+
 def test_recurring_expense(database):
     with TestClient(app, base_url="http://testserver/api/v1/") as api:
         token = api.post("auth/register", json={
@@ -579,3 +615,20 @@ def test_recurring_expense(database):
         assert result["upcoming_bills"] == []
         assert result["later_bills"][0]["due_date"] == "2027-01-14"
         assert result["bill_candidates"] == []
+
+        with database() as db:
+            sql = HERE.parents[1] / "database/postgres/004_import.sql"
+            db.execute(sql.read_text().split("ALTER TABLE")[0].replace("public.", ""))
+        path = "budget/subscriptions/cancellation"
+        notice = dict(cycle_id=cycle, name="Spotify", amount=15,
+                      fingerprint="a"*64, expires_on="2027-01-14")
+        assert "message" in api.post(path, json={**notice, "amount": 20}).json()
+        preview = api.post(path, json=notice).json()
+        assert preview["name"] == "Spotify"
+        assert api.get("insights").json()["later_bills"] == result["later_bills"]
+        notice["bill_id"] = preview["bill_id"]
+        assert api.post(path, json=notice).json()["cancelled"]
+        assert "message" in api.post(path, json=notice).json()
+        after = api.get("insights").json()
+        assert after["later_bills"] == []
+        assert after["spent_today_cents"] == 1500
