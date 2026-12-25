@@ -2,9 +2,39 @@
 
 DuitSense is a budgeting app for Android and iOS. It estimates how much you can spend each day until payday after accounting for expenses, upcoming bills, savings and a safety buffer. You can track spending by category, record bill payments and review budget alerts.
 
-## Home and Insights
+**Universiti Sains Malaysia · CAT304 · Group 33**
 
-Swipe between Today, Balance and Payday. Use Insights to explore income versus expenses, spending routines, savings goals and forecast simulations. See [financial calculations, deployment paths and checks](docs/financial-insights.md).
+[Try the demo](#try-the-demo) · [Run locally](#run-with-a-local-account) · [Verification](#verification) · [Presentation walkthrough](docs/demo-rehearsal.md)
+
+## How DuitSense works
+
+| Tab | What to try |
+| --- | --- |
+| Home | Swipe between Today, Balance and Payday. Tap Today to see how the daily limit was calculated. |
+| Insights | Compare income and expenses, review savings goals and simulate spending through payday without changing your balance. |
+| Flow | Record expenses or additional income, review email transactions and open expense history with optional receipt photos on supported devices. |
+| Bills | Schedule recurring bills and mark a payment complete. The bill reservation clears when the payment reduces your balance. |
+| Profile | Manage your pay cycle, account, privacy, alerts, exports and language preferences. |
+
+| Home | Insights |
+| --- | --- |
+| <img src="docs/redesign/home.png" width="240" alt="Home with the daily spending limit"> | <img src="docs/redesign/insights.png" width="240" alt="Financial insights with sample data"> |
+
+These sample screens illustrate the redesign. The current navigation places **Flow** in the centre.
+
+## Architecture
+
+The [Flutter app](mobile/lib) calls a [FastAPI backend](backend/main.py) under `/api/v1`. The API handles authentication and financial operations against PostgreSQL. The shared deployment uses Supabase Postgres. Local development can use a standalone PostgreSQL database.
+
+- [Profiling](backend/profiling) uses spending history to classify patterns as saver, balanced or impulsive with K-Means. Sparse history can leave the profile unclassified.
+- [Forecasting](backend/forecasting/README.md) estimates future balances. The notification worker checks alert conditions when the app is closed. In-app alert history and push delivery are separate checks.
+- [Local receipts](mobile/lib/local_receipts) keeps encrypted receipt photos on the device. A database restore cannot recover those photos.
+
+See [financial calculations and deployment paths](docs/financial-insights.md).
+
+## Team demonstration
+
+In the [six-minute rehearsal](docs/demo-rehearsal.md), Ilham (team lead) covers cycle setup, daily limits and privacy. Arif demonstrates bills and expenses, Ammar explains forecasts and Insights, and Aiman covers alerts. Prepare an account with historical spending for the forecast segment.
 
 ## Try the demo
 
@@ -51,15 +81,28 @@ Select Profile in the navigation bar or tap the avatar in the demo. Sign out is 
 
 ### Upgrade before deploying
 
-1. Stop all older API processes before changing the schema. Back up the database. Existing installations need [005_profile.sql](backend/database/postgres/005_profile.sql), [006_settings.sql](backend/database/postgres/006_settings.sql) and [007_remove_authenticator.sql](backend/database/postgres/007_remove_authenticator.sql) in order. Apply only outstanding scripts. The last script refuses to remove stored authenticator data or attempt history. If it stops, keep the previous API and review the affected accounts before proceeding. Old API versions cannot log in against the upgraded schema. After 007, apply [008_income.sql](backend/database/postgres/008_income.sql) for income and bill categories. Then apply [009_insights.sql](backend/database/postgres/009_insights.sql). Check the [deployment path](docs/financial-insights.md#deployment) for dual-account databases.
+1. Stop all older API processes before changing the schema. Back up the database. Existing installations need [005_profile.sql](backend/database/postgres/005_profile.sql), [006_settings.sql](backend/database/postgres/006_settings.sql) and [007_remove_authenticator.sql](backend/database/postgres/007_remove_authenticator.sql) in order. Apply only outstanding scripts. The last script refuses to remove stored authenticator data or attempt history. If it stops, keep the previous API and review the affected accounts before proceeding. Old API versions cannot log in against the upgraded schema. After 007, apply [008_income.sql](backend/database/postgres/008_income.sql) for income and bill categories. Then apply [009_insights.sql](backend/database/postgres/009_insights.sql). Apply [010_expense_requests.sql](backend/database/postgres/010_expense_requests.sql) after 009. It adds a nullable `request_id` to `public.expense` and a unique index per user for non-null retry IDs. The [fresh installer](backend/database/postgres/install.sql) already includes 010. Check the [deployment path](docs/financial-insights.md#deployment) for dual-account databases.
 2. Install the updated backend requirements and set a stable, private `DUITSENSE_DATA_KEY` in addition to `JWT_SECRET`. Generate the key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Store it separately from the database and keep it out of Git. Losing it prevents decryption of existing backups. The local disposable launchers generate temporary keys that last one run.
 3. Deploy the API, then run `flutter pub get` in `mobile` and rebuild the app. Sessions issued before this upgrade require a fresh login. The new authenticated routes live under `/api/v1/settings`. The existing account, budget and notification endpoints remain in use.
 
-### Earlier profile and settings verification
+### Recovery boundaries
 
-Flutter analysis reported no issues. After integrating Android Gmail import, all 72 Flutter tests, 35 backend tests and the iOS launcher test passed. Backend tests used a disposable PostgreSQL cluster. The iOS Simulator debug build succeeded before this integration. Screenshots above use synthetic data rendered in Flutter widget tests.
+Keep a protected copy of the original `DUITSENSE_DATA_KEY` separate from the database. Replacing a lost key cannot unlock earlier user exports. A user's **.dsbackup** covers selected financial data for that account. For operational recovery, back up both application schemas (`public` and `duitsense` where present), keep credentials and archives out of Git, and rehearse restoration in an isolated database. A schema dump alone excludes platform configuration, external storage and phone photos.
 
-Coverage includes profile photos, category editing, Malay cancellation of account deletion, PDF generation, session revocation, password login without a backup key, CSV deduplication, backup restoration and permanent deletion of a disposable account. Physical biometrics, native file and share dialogs, Android runtime, live Gmail and live push delivery still need device verification.
+## Verification
+
+Checks for [c649ba9](https://github.com/ahmadilham2005-gif/duitsense/commit/c649ba9774fc88584af94bbf4d03e3a30a5851cc) on 25 December 2026
+
+| Check | Result |
+| --- | --- |
+| Flutter analysis and tests | No analyzer issues and 188 tests passed. |
+| Backend on disposable PostgreSQL | 41 tests passed with one warning. The QA runner also passed 18 scenario assertions, leap-year recurrence and API restart checks. |
+| Android emulator | Normal sign-in opened the redesigned Home screen. The session survived a cold restart and the amount visibility toggle worked. |
+| Android integration | The journey now locates navigation destinations by label. It covers bills, expenses, Insights, alerts and sign-in after logout. |
+| Compatibility | Dashboard queries tolerate older expense tables without a merchant column. |
+| Gmail | Arif reported successful testing. See the [Android test report](docs/ANDROID_GMAIL_TEST_REPORT.md) for scenarios and revision limits. |
+
+Live push delivery was tested separately on an earlier build. The latest local dashboard check used synthetic data with push disabled. Physical-device biometrics, native sharing, a full team rehearsal and an isolated database restore remain release checks. Recheck receipt links after replacing financial history.
 
 ## Run with a local account
 
@@ -75,7 +118,7 @@ The launcher starts the API and app together. **Closing the launcher deletes the
 
 ### Manual setup for Android or iOS
 
-With Python 3.12 and PostgreSQL 15 or later installed and PostgreSQL running, create a local database from the repository root. Run the installer **only on a new, empty database**.
+The commands below use a POSIX shell. Windows users can also follow the [isolated QA guide](tools/local_qa/README.md). With Python 3.12 and PostgreSQL 15 or later installed and PostgreSQL running, create a local database from the repository root. Run the installer **only on a new, empty database**.
 
 ```sh
 createdb duitsense_local
@@ -106,7 +149,7 @@ Register an account and set up your pay cycle. Release builds require an HTTPS A
 
 ### Optional Gmail receipt import
 
-Sign in to DuitSense and open **Expenses → Review email receipts**. Check the receipt details before saving. Android reads plain text and HTML and uses on-device OCR for images and scanned PDFs. Verify the amount, date and transaction direction before saving.
+Sign in to DuitSense and open **Flow → Review email receipts**. Check whether each match represents incoming money or a payment before saving. Android reads plain text and HTML and uses on-device OCR for images and scanned PDFs. Verify the amount and date against the original receipt.
 
 See [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for the Web client ID, signing certificate and test inbox configuration. See [Android test results](docs/ANDROID_GMAIL_TEST_REPORT.md) for the integrated checks.
 
