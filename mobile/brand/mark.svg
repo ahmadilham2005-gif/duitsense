@@ -1,5 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
-<rect width="100" height="100" fill="#101936"/>
-<path fill="#42f0c1" d="M19 19H53A31 31 0 0 1 53 81H18L30 68H53A18 18 0 0 0 53 32H19Z"/>
-<path fill="#9397ff" d="M58 37H28Q18 37 18 46Q18 54 28 54H42L40 56H21L14 64H43Q54 64 54 55Q54 47 44 47H30L32 45H51Z"/>
+<defs>
+  <linearGradient id="night" x2="0" y2="1">
+    <stop stop-color="#25365c"/><stop offset="1" stop-color="#080f24"/>
+  </linearGradient>
+  <linearGradient id="mint" x2="1" y2="1">
+    <stop stop-color="#aaffea"/><stop offset="1" stop-color="#20dbac"/>
+  </linearGradient>
+</defs>
+<rect width="100" height="100" fill="url(#night)"/>
+<path fill="#fff" d="M24 54V26Q24 20 30 20H48C59 20 68 24 74 32L62 41Q57 34 48 34H38V44Z"/>
+<path fill="url(#mint)" d="M24 63L49 45A7 7 0 0 1 57 56L43 66H48C59 66 66 59 66 49L78 40C85 61 70 80 48 80H30Q24 80 24 74Z"/>
 </svg>

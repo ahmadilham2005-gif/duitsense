@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'device_lock.dart';
 import 'preferences.dart';
 
@@ -8,6 +10,7 @@ import 'profiling/session_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft]);
   runApp(DuitSenseApp(startup: PushService.init()));
 }
 

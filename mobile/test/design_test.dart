@@ -4,6 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  for (final size in [const Size(667, 375), const Size(852, 393)]) {
+    testWidgets('Open the demo on a landscape phone $size', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(const DuitSenseApp());
+      await t.pumpAndSettle();
+      final demo = find.text('Explore a read-only demo');
+      await t.ensureVisible(demo);
+      await t.pumpAndSettle();
+      await t.tap(demo);
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Hide amounts'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Hide home amounts and browse categories in the dark sidebar layout',
     (t) async {

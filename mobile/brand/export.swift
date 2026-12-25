@@ -17,7 +17,7 @@ func save(_ svg:String,_ path:String,_ width:Int,_ height:Int,_ alpha:Bool=false
 try save(source,"brand/icon.png",512,512)
 try clear.write(toFile:"brand/symbol.svg",atomically:true,encoding:.utf8)
 try save(clear,"brand/symbol.png",512,512,true)
-for root in ["android/app/src/main/res","ios/Runner/Assets.xcassets","macos/Runner/Assets.xcassets","web"] {
+for root in ["android/app/src/main/res","ios/Runner/Assets.xcassets","macos/Runner/Assets.xcassets","web","../alerts-pwa/public"] {
  for case let file as String in FileManager.default.enumerator(atPath:root)! where file.hasSuffix(".png") {
  let path=root+"/"+file
  guard file.contains("Icon") || file.contains("icon") || file.contains("ic_launcher") || file.contains("LaunchImage") else {continue}
