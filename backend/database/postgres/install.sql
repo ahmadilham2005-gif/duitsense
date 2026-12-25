@@ -12,3 +12,4 @@
 \ir 008_income.sql
 \ir 009_insights.sql
 \ir 010_expense_requests.sql
+\ir 011_historical_receipts.sql

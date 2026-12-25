@@ -315,6 +315,18 @@ def pay(bill_id: int, body: Payment, db: Session):
     return record(cur, uid, cycle, today, paid["amount"], paid["category_name"], "BILL")
 
 
+def historical_cycle(cur, uid, day):
+    """Use the most recently started matching closed cycle, or no cycle."""
+    cur.execute(
+        """SELECT cycle_id FROM pay_cycle
+           WHERE user_id=%s AND is_active='N' AND start_date<=%s AND next_payday>%s
+           ORDER BY start_date DESC,cycle_id DESC LIMIT 1""",
+        (uid, day, day),
+    )
+    row = cur.fetchone()
+    return row["cycle_id"] if row else None
+
+
 class Receipt(Expense):
     fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     expense_date: date
@@ -325,6 +337,13 @@ def import_reviewed(body: Receipt, db: Session):
     cur, uid, cycle, _ = db
     check(body, cycle)
     claim_receipt(cur, uid, body.fingerprint)
+    if body.expense_date < cycle["start_date"]:
+        if body.recurring:
+            raise HTTPException(422, "Save older receipts without a recurring schedule.")
+        history = {"cycle_id": historical_cycle(cur, uid, body.expense_date)}
+        return record(cur, uid, history, body.expense_date, body.amount, body.category,
+                      "GMAIL", payment_method=body.payment_method,
+                      is_exceptional=body.is_exceptional)
     return expense(body, db)
 
 
@@ -338,18 +357,64 @@ def claim_receipt(cur, uid, fingerprint):
         raise HTTPException(409, "Receipt already imported.")
 
 
+class Cancellation(Action):
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    name: str = Field(min_length=1, max_length=100)
+    amount: profile.Money = Field(gt=0)
+    expires_on: date
+    bill_id: int | None = Field(default=None, gt=0)
+
+
+@router.post("/subscriptions/cancellation")
+def cancel_subscription(body: Cancellation, db: Session):
+    """Preview first. Recheck the exact bill under the account lock on confirmation."""
+    cur, uid, cycle, today = db
+    check(body, cycle)
+    if body.expires_on < today:
+        return {"message": "This notice has expired. Check your current subscription in Bills."}
+    names = [body.name.lower()]
+    if names[0] == "roblox plus":
+        names.append("roblox")
+    cur.execute(
+        """SELECT bill_id,name,next_due_date FROM bill
+           WHERE user_id=%s AND is_active='Y' AND frequency='MONTHLY'
+             AND lower(trim(name))=ANY(%s) AND amount=%s
+             AND lower(trim(category_name)) IN ('subscription','subscriptions')
+           FOR UPDATE""", (uid, names, body.amount),
+    )
+    matches = cur.fetchall()
+    if len(matches) != 1:
+        return {"message": "No matching active monthly subscription." if not matches
+                else "Several bills match. Check Bills before changing tracking."}
+    bill = matches[0]
+    if body.bill_id is None:
+        return bill
+    if body.bill_id != bill["bill_id"]:
+        return {"message": "The matching bill changed. Check again."}
+    cur.execute("SELECT 1 FROM receipt_imports WHERE user_id=%s AND fingerprint=%s",
+                (uid, body.fingerprint))
+    if cur.fetchone():
+        return {"message": "This cancellation was already confirmed."}
+    claim_receipt(cur, uid, body.fingerprint)
+    cur.execute("UPDATE bill SET is_active='N' WHERE user_id=%s AND bill_id=%s",
+                (uid, body.bill_id))
+    return {"cancelled": True}
+
+
 @router.post("/income", status_code=201)
 def income(body: Income, db: Session):
     cur, uid, cycle, today = db
     check(body, cycle)
-    if not cycle["start_date"] <= body.received_on <= today:
+    historical = body.received_on < cycle["start_date"]
+    if body.received_on > today or (historical and not body.fingerprint):
         raise HTTPException(422, "Use a date in this cycle through today.")
     if body.fingerprint:
         claim_receipt(cur, uid, body.fingerprint)
+    target = historical_cycle(cur, uid, body.received_on) if historical else body.cycle_id
     cur.execute(
         """INSERT INTO income_entries(user_id,cycle_id,received_date,income_type,amount,source)
            VALUES (%s,%s,%s,%s,%s,%s)""",
-        (uid, body.cycle_id, body.received_on, body.payer, body.amount,
+        (uid, target, body.received_on, body.payer, body.amount,
          "GMAIL" if body.fingerprint else "MANUAL"),
     )
     return {"amount_cents": cents(body.amount)}
