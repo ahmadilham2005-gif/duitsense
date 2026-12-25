@@ -90,6 +90,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final destinations = tester.widgetList<NavigationDestination>(
+        find.byType(NavigationDestination),
+      );
+      expect(destinations.map((item) => item.label).take(4), [
+        'Home',
+        'Insights',
+        'Flow',
+        'Bills',
+      ]);
       await tester.tap(find.text('Flow'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review email receipts'));

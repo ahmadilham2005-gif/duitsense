@@ -2,6 +2,30 @@ import 'package:duitsense/screens/receipt_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'Ryt search keeps the filter when paging and resets for a full scan',
+    () {
+      final first = receiptQuery(true, null);
+      expect(first['q'], contains('rytbank.my'));
+      expect(first.containsKey('pageToken'), false);
+      expect(receiptQuery(true, 'next'), {...first, 'pageToken': 'next'});
+      expect(receiptQuery(false, null)['q'], contains('invoice'));
+    },
+  );
+  test('review explains the specific reason', () {
+    expect(
+      parseReceipt('Income RM10 25 Dec 2026 pending')!['reason'],
+      contains('pending'),
+    );
+    expect(
+      parseReceipt('Receipt MYR8.90 MYR12 19 Dec 2026')!['reason'],
+      contains('2 amounts'),
+    );
+    expect(
+      parseReceipt('Transaction RM8.90 19 Dec 2026')!['reason'],
+      contains('completed payment'),
+    );
+  });
   test('forwarded Ryt completed card payment with CREDIT in descriptor', () {
     const msg =
         'Fwd: Card payment completed! Received 25 Dec 2026\nRM91.80 was paid at OPENAI* CHATGPT CREDIT\nusing your Main Account on 23/12/2026, 2:39 PM (GMT+8).';
@@ -11,6 +35,16 @@ void main() {
     expect(row['amount'], '91.80');
     expect(row['direction'], 'expense');
     expect(row['eligible'], true);
+    final line = msg.split('\n').skip(1).join(' ');
+    expect(parseReceipt('$msg $line')!['eligible'], true);
+    expect(
+      parseReceipt('$msg ${line.replaceFirst("2:39", "2:40")}')!['eligible'],
+      false,
+    );
+    expect(
+      parseReceipt(msg.replaceFirst('91.80', '91.\n80'))!['eligible'],
+      true,
+    );
     for (final header in [
       'Fwd: Card payment completed! RM91.80',
       'Subject: MYR 91.80\nPayment amount RM91.8',

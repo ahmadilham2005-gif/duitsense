@@ -380,7 +380,7 @@ class Settings extends StatelessWidget {
             final saved = await Navigator.push<bool>(
               context,
               MaterialPageRoute(
-                builder: (_) => ReceiptScreen(api, home.data.cycle['cycle_id']),
+                builder: (_) => ReceiptScreen(api, home.data.cycle['cycle_id'],cycleStart:home.data.cycle['start_date']),
               ),
             );
             if (saved == true && context.mounted) finish('refresh');

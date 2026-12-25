@@ -91,6 +91,10 @@ Json? _paymentTemplate(String raw) {
   final text = raw
       .replaceAll(RegExp(r'[\u200b-\u200f\u2060\ufeff]'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(
+        RegExp(r'\b(RM|MYR)\s*(\d+)\.\s+(\d\d)\b', caseSensitive: false),
+        (m) => m[1]! + m[2]! + '.' + m[3]!,
+      )
       .trim();
   RegExp pattern(String p) => RegExp(p, caseSensitive: false);
   bool has(String p) => pattern(p).hasMatch(text);
@@ -100,12 +104,13 @@ Json? _paymentTemplate(String raw) {
   const date =
       r'(\d{4}-\d\d-\d\d|\d{1,2}[-/ ](?:[a-z]{3,9}|\d{1,2}),?[-/ ]\d{4}|[a-z]{3,9} \d{1,2}, \d{4})\b';
   // Ryt card confirmations place the amount before the merchant.
-  final card = pattern(
+  final cardPattern = pattern(
     r'\b' +
         money +
-        r'\s+was paid at\s+(.{1,100}?)\s+using your\s+.{1,60}?\s+on\s+' +
+        r'\s*was paid at\s*(.{1,100}?)\s*using your\s+.{1,60}?\s+on\s*' +
         date,
-  ).firstMatch(text);
+  );
+  final card = cardPattern.firstMatch(text);
   final direct =
       card ??
       pattern(
@@ -200,8 +205,20 @@ Json? _paymentTemplate(String raw) {
       sen(subtotal) + sen(tax) == sen(value) &&
       same(all.first);
   // Repeated subject lines are not separate payment records.
+  // Forwarded Gmail previews may repeat the complete statement. Collapse only
+  // identical timed lines within one message with no second forwarded header.
+  final timedCards = pattern(
+    cardPattern.pattern + r',?\s+\d{1,2}:\d\d(?:\s*[ap]m)?\s*\(GMT\+8\)',
+  ).allMatches(text).toList();
+  final repeatedPreview =
+      timedCards.length > 1 &&
+      timedCards.length ==
+          pattern(r'\bwas paid at\b').allMatches(text).length &&
+      timedCards.map((m) => m[0]).toSet().length == 1 &&
+      pattern(r'\b(?:fwd:|forwarded message)').allMatches(text).length <= 1;
   final multiple =
       (card != null &&
+          !repeatedPreview &&
           pattern(r'\bwas paid at\b').allMatches(text).length > 1) ||
       pattern(
             r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of)\s+(?:RM|MYR)\s*\d",
@@ -280,8 +297,43 @@ Json? parseReceipt(String text) {
     caseSensitive: false,
   ).allMatches(text).toList();
   if (amounts.isEmpty) return null;
-  final amount = amounts.first;
-  final unsafe = RegExp(
+  // Ignore labelled balances and protection limits regardless of value.
+  final nonPaymentLabel = RegExp(
+    r'\b(?:(?:available|current|new|remaining|account)(?: account)? balance|baki (?:akaun|semasa|tersedia)|'
+    r'(?:protected|insured|covered)(?:\s+by\s+PIDM)?\s+up\s+to|'
+    r'dilindungi(?:\s+oleh\s+PIDM)?\s+sehingga|'
+    r'(?:PIDM|deposit insurance|daily transfer|transaction)\s+(?:protection\s+)?limit)\s*[:=]?\s*$',
+    caseSensitive: false,
+  );
+  final incoming = RegExp(
+    r'\b(?:credited|income|salary|deposit(?:ed)?|received|dikreditkan|diterima|incoming transfer)\b',
+    caseSensitive: false,
+  );
+  final incomingOnly =
+      incoming.hasMatch(text) &&
+      amounts.every((m) => const ['RM', 'MYR'].contains(m[1]!.toUpperCase())) &&
+      !RegExp(
+        r'\b(?:refund(?:ed)?|debit(?:ed)?|paid to|sent to|purchase|withdrawal|reversal|chargeback|not received|not credited|will be|to be|expected|requested)\b',
+        caseSensitive: false,
+      ).hasMatch(text);
+  final candidates = <RegExpMatch>[];
+  final clean = StringBuffer();
+  var cursor = 0;
+  for (final m in amounts) {
+    final prefix = text.substring(cursor, m.start);
+    final label = incomingOnly ? nonPaymentLabel.firstMatch(prefix) : null;
+    if (label == null) {
+      candidates.add(m);
+      clean.write(text.substring(cursor, m.end));
+    } else {
+      clean.write(prefix.substring(0, label.start));
+      clean.write(' ');
+    }
+    cursor = m.end;
+  }
+  clean.write(text.substring(cursor));
+  final amount = candidates.isEmpty ? amounts.first : candidates.first;
+  final warning = RegExp(
     r'\b(cancellation|failed|unsuccessful|declined|pending|cancelled|canceled|reversed|'
     r'void|otp|tac|promotion|promo|statement|balance|credit|not credited|not received|'
     r'request(?:ed)?|reminder|unpaid|not (?:completed|processed|debited|paid|sent)|'
@@ -289,7 +341,7 @@ Json? parseReceipt(String text) {
     r'not successful|rejected|scheduled|overdue|due|unsent|not paid|bill payment)\b|'
     r'one.time password|[-−(]\s*(?:RM|MYR)|(?:RM|MYR)\s*[-−(]',
     caseSensitive: false,
-  ).hasMatch(text);
+  ).firstMatch(clean.toString());
   final direction =
       RegExp(r'\brefund(?:ed|s)?\b', caseSensitive: false).hasMatch(text)
       ? 'refund'
@@ -342,7 +394,7 @@ Json? parseReceipt(String text) {
   final value = amount[2]!.replaceAll(',', '');
   final valid =
       day != null &&
-      !unsafe &&
+      warning == null &&
       validReceiptAmount(value) &&
       (direction == 'income'
           ? !RegExp(
@@ -353,6 +405,32 @@ Json? parseReceipt(String text) {
               r'\b(receipt|paid|payment|debited|purchase|total)\b',
               caseSensitive: false,
             ).hasMatch(text));
+  final multiIncome =
+      direction == 'income' && incomingOnly && amounts.length > 1;
+  final separateCredits =
+      RegExp(
+            r'\b(?:received|credited|deposit(?:ed)?|dikreditkan|diterima)\s*(?:of\s+)?[:=]?\s*(?:RM|MYR)\s*\d',
+            caseSensitive: false,
+          ).allMatches(text).length >
+          1 ||
+      RegExp(
+            r'\b(?:transaction id|reference no|sender|received from|payer)\b',
+            caseSensitive: false,
+          ).allMatches(text).length >
+          1;
+  final repeatedAmount =
+      candidates.length == 2 &&
+      RegExp(
+        r'\b(?:transaction )?amount\s*[:=]?\s*$',
+        caseSensitive: false,
+      ).hasMatch(text.substring(candidates.first.end, candidates.last.start)) &&
+      double.tryParse(candidates.last[2]!.replaceAll(',', '')) ==
+          double.tryParse(value);
+  final resolved =
+      amounts.length == 1 && candidates.isNotEmpty ||
+      multiIncome &&
+          !separateCredits &&
+          (candidates.length == 1 || repeatedAmount);
   return {
     'merchant': merchant,
     'amount': value,
@@ -360,13 +438,36 @@ Json? parseReceipt(String text) {
     'category': category,
     'currency': currency,
     'direction': direction,
-    if (direction == 'transfer')
-      'reason': 'Transfer direction unclear. Verify who paid whom.',
+    if (direction == 'refund')
+      'reason': 'Refund notice. No expense recorded.'
+    else if (direction == 'transfer')
+      'reason': 'Transfer direction unclear. Verify who paid whom.'
+    else if (!['RM', 'MYR'].contains(currency))
+      'reason': 'Only MYR is supported.'
+    else if (warning != null)
+      'reason': 'Check the message for “' + warning[0]!.trim() + '”.'
+    else if (candidates.isEmpty)
+      'reason': 'Only an account balance was found.'
+    else if (multiIncome && separateCredits)
+      'reason': 'Multiple incoming payments detected.'
+    else if (amounts.length != 1 && !resolved)
+      'reason':
+          'Found ' +
+          amounts.length.toString() +
+          ' amounts. No verified final total.'
+    else if (day == null)
+      'reason': 'Missing, invalid or conflicting payment dates.'
+    else if (!validReceiptAmount(value))
+      'reason': 'No positive payment total.'
+    else if (!valid)
+      'reason': direction == 'income'
+          ? 'Conflicting income and spending details.'
+          : 'No completed payment identified.',
     'eligible':
         valid &&
         (direction == 'expense' || direction == 'income') &&
         ['RM', 'MYR'].contains(currency) &&
-        amounts.length == 1,
+        resolved,
   };
 }
 
@@ -473,9 +574,18 @@ class ReceiptSession {
   }
 }
 
+Map<String, String> receiptQuery(bool rytOnly, String? token) => {
+  if (token != null && token.isNotEmpty) 'pageToken': token,
+  'q': rytOnly
+      ? 'newer_than:30d {from:rytbank.my "Ryt Bank" "was paid at" "Ryt Credit" subject:"card payment completed"}'
+      : 'newer_than:30d {receipt invoice duitnow transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
+  'maxResults': '10',
+};
+
 class ReceiptScreen extends StatefulWidget {
   final ApiService api;
   final int cycle;
+  final String? cycleStart;
   final ReceiptSession? session;
   final VoidCallback? onSaved;
   const ReceiptScreen(
@@ -483,6 +593,7 @@ class ReceiptScreen extends StatefulWidget {
     this.cycle, {
     super.key,
     this.session,
+    this.cycleStart,
     this.onSaved,
   });
   @override
@@ -527,6 +638,7 @@ class _ReceiptState extends State<ReceiptScreen> {
     setState(() {
       busy = true;
       rows.clear();
+      nextPage = null;
     });
     try {
       session.clear();
@@ -589,11 +701,17 @@ class _ReceiptState extends State<ReceiptScreen> {
     return jsonDecode(utf8.decode(r.bodyBytes)) as Json;
   }
 
-  Future<void> connect() async {
+  String? nextPage;
+  bool rytOnly = false;
+  Future<void> connect({bool ryt = false, bool more = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
-      rows.clear();
+      if (!more || !connected) {
+        rows.clear();
+        nextPage = null;
+        rytOnly = ryt;
+      }
       notice = 'Checking receipts…';
     });
     try {
@@ -641,10 +759,12 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       if (!mounted) return;
       session.account = user;
-      final page = await _fetch('', headers, {
-        'q': 'newer_than:30d {receipt invoice duitnow transaction payment refund transfer credited debited salary income deposit received cashback diterima dikreditkan purchase paid filename:pdf filename:jpg filename:jpeg filename:png filename:webp filename:heic}',
-        'maxResults': '10',
-      });
+      final page = await _fetch(
+        '',
+        headers,
+        receiptQuery(rytOnly, more ? nextPage : null),
+      );
+      final previousCount = rows.length;
       var skipped = 0;
       var unreadableImages = 0;
       var unmatchedImages = 0;
@@ -688,12 +808,16 @@ class _ReceiptState extends State<ReceiptScreen> {
           final fingerprint = sha256
               .convert(utf8.encode('${user.id}/$id'))
               .toString();
-          if (!session.saved.contains(fingerprint)) {
+          if (!session.saved.contains(fingerprint) &&
+              !rows.any((r) => r['fingerprint'] == fingerprint)) {
             rows.add({...row, 'fingerprint': fingerprint});
           }
         }
       }
-      notice = rows.isEmpty ? 'No new supported receipts found.' : 'Verify all fields before saving. Check the final MYR amount and payment date.';
+      nextPage = page['nextPageToken'] as String?;
+      notice = rows.length == previousCount
+          ? 'No new supported receipts on this page.'
+          : 'Verify all fields before saving. Check the final MYR amount and payment date.';
       if (unreadableImages > 0) {
         notice += ' Images skipped or unreadable: $unreadableImages.';
       }
@@ -703,10 +827,10 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       if (skipped > 0) notice += ' Some attachments could not be read.';
     } on TimeoutException {
-      rows.clear();
+      if (!more) rows.clear();
       notice = 'Gmail timed out. Check your connection and retry.';
     } on http.ClientException {
-      rows.clear();
+      if (!more) rows.clear();
       notice = 'Cannot reach Gmail. Check your network and retry.';
     } on GoogleSignInException catch (e) {
       session.clear();
@@ -735,6 +859,14 @@ class _ReceiptState extends State<ReceiptScreen> {
     if (session.saved.contains(fingerprint)) return;
     setState(() => saving = busy = true);
     try {
+      final start = widget.cycleStart;
+      if (start != null && (row['date'] as String).compareTo(start) < 0) {
+        throw ApiError(
+          'Payment predates the active cycle, which starts on ' +
+              start +
+              '. Only payments in this cycle can be saved.',
+        );
+      }
       final income = row['direction'] == 'income';
       await widget.api.budget(income ? 'income' : 'receipts', {
         'cycle_id': widget.cycle,
@@ -771,6 +903,9 @@ class _ReceiptState extends State<ReceiptScreen> {
       }
       if (mounted) {
         notice = e.message;
+        for (final item in rows) {
+          if (item['fingerprint'] == fingerprint) item['saveError'] = e.message;
+        }
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
@@ -811,11 +946,26 @@ class _ReceiptState extends State<ReceiptScreen> {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: busy ? null : connect,
+                onPressed: busy ? null : () => connect(),
                 child: Text(
                   tr(connected ? 'Scan again' : 'Connect test Gmail'),
                 ),
               ),
+              if (connected)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: busy ? null : () => connect(ryt: true),
+                      child: const Text('Scan Ryt Bank only'),
+                    ),
+                    if (nextPage != null)
+                      TextButton(
+                        onPressed: busy ? null : () => connect(more: true),
+                        child: const Text('Load older emails'),
+                      ),
+                  ],
+                ),
               if (connected || _initialization != null)
                 TextButton(
                   onPressed: busy ? null : disconnect,
@@ -879,26 +1029,65 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          "Gmail · ${widget.row['source'] ?? 'Email text'}",
-          style: Theme.of(context).textTheme.labelMedium,
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Text(
+              (widget.row['direction'] ?? 'Receipt').toString().toUpperCase(),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              "Gmail · ${widget.row['source'] ?? 'Email text'}",
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Text(
           widget.row['merchant'],
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
         if (!editing) ...[
           Text(
             "${widget.row['currency']} $amount",
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
-          Text(
-            "${day.isEmpty ? 'Unknown date' : day} · ${income ? 'Income' : category}",
-          ),
-          if (widget.row['eligible'] != true && widget.row['needsDate'] != true)
+          const SizedBox(height: 8),
+          Text(day.isEmpty ? 'Unknown date' : 'Date  $day'),
+          if (!income) Text('Category  $category'),
+          const SizedBox(height: 8),
+          if (widget.row['saveError'] case final String error)
             Text(
-              "Review only - ${widget.row['reason'] ?? widget.row['direction'] + ': cannot confirm a single transaction'}",
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (widget.row['eligible'] != true && widget.row['needsDate'] != true)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Review only',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.row['reason'] ?? 'Could not confirm a single transaction. Check the original email.',
+                  ),
+                ],
+              ),
             )
           else ...[
             if (widget.row['needsDate'] == true && day.isEmpty)
@@ -956,7 +1145,7 @@ class ReceiptPreviewState extends State<ReceiptPreview> {
           ],
         ] else ...[
           TextFormField(
-            enabled: !widget.busy,
+            enabled: !widget.busy && !income,
             initialValue: amount,
             decoration: const InputDecoration(labelText: 'Amount (RM)'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),

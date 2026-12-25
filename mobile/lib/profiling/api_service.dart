@@ -186,11 +186,13 @@ class ApiService {
           .timeout(const Duration(seconds: 12));
       final status = response.statusCode;
       if (status < 200 || status >= 300) {
-        if (status == 422 && body?['recurring'] != null) {
+        if (status == 422 && path.startsWith('/budget/')) {
           final error = jsonDecode(utf8.decode(response.bodyBytes));
           if (error is Map &&
               error['detail'] is String &&
               const {
+                'Use a date in this cycle through today.',
+                'Choose an active category.',
                 'Check the existing bill name and frequency.',
                 'No nearby bill date. Check the bill or save as one-off.',
                 'This bill occurrence is already paid.',

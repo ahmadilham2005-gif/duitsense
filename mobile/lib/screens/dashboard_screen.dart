@@ -177,14 +177,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final demo = widget.onRefresh == null;
       final text = Theme.of(context).textTheme;
       final title = tabs[tab].$1;
+      // Keep the existing screen IDs used by shortcuts and notifications.
+      const navOrder = [0, 3, 1, 2, 4]; // Home, Insights, Flow, Bills, Profile
+      final selectedIndex = data.modern && tab == 4 ? 0 : navOrder.indexOf(tab);
       final nav = [
-        ...tabs.take(4),
+        for (final id in navOrder.take(4)) tabs[id],
         if (data.modern)
           ('Profile', Icons.person_outline, Icons.person)
         else
           tabs.last,
       ];
-      void navigate(int i) {
+      void navigate(int position) {
+        final i = navOrder[position];
         if (i == 3) insightSection = 0;
         if (i == 4 && data.modern) {
           settings();
@@ -261,7 +265,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       onPressed: () => setState(() => expanded = !expanded),
                       icon: const Icon(Icons.menu),
                     ),
-                    selectedIndex: data.modern && tab == 4 ? 0 : tab,
+                    selectedIndex: selectedIndex,
                     onDestinationSelected: navigate,
                     destinations: [
                       for (final t in nav)
@@ -702,7 +706,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         bottomNavigationBar: wide
             ? null
             : NavigationBar(
-                selectedIndex: data.modern && tab == 4 ? 0 : tab,
+                selectedIndex: selectedIndex,
                 onDestinationSelected: navigate,
                 labelBehavior:
                     MediaQuery.sizeOf(context).width < 380 ||
