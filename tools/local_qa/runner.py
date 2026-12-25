@@ -33,6 +33,9 @@ for key in list(os.environ):
 mode = sys.argv[1] if len(sys.argv) > 1 else "serve"
 if mode not in ("serve", "test", "android"):
     sys.exit("Choose serve, test or android")
+receipts = sys.argv[1:] == ["android", "--receipts"]
+if "--receipts" in sys.argv and not receipts:
+    sys.exit("Use android --receipts for the local receipt journey.")
 firebase_path = here / ("absent-" + secrets.token_hex(16))
 if "--firebase" in sys.argv:
     if sys.argv[1:] != ["serve", "--firebase"]:
@@ -200,14 +203,20 @@ try:
                 f'{field} = "{original}"',
                 f'{field} = "{isolated}"',
             )
-        for name in ("MainActivity.kt", "ReceiptReader.kt"):
+        kotlin = dest / "android/app/src/main/kotlin/com/example/duitsense"
+        if not (kotlin / "MainActivity.kt").is_file():
+            raise RuntimeError("Missing Android QA activity")
+        for source in kotlin.glob("*.kt"):
             replace(
-                "android/app/src/main/kotlin/com/example/duitsense/" + name,
+                source.relative_to(dest).as_posix(),
                 "package " + original,
                 "package " + isolated,
             )
-        replace("android/app/src/main/AndroidManifest.xml",
-                'android:label="DuitSense"', 'android:label="DuitSense QA"')
+        replace(
+            "android/app/src/main/AndroidManifest.xml",
+            'android:label="DuitSense"',
+            'android:label="DuitSense QA"',
+        )
         env = {
             k: v
             for k, v in os.environ.items()
@@ -249,7 +258,8 @@ try:
                 raise RuntimeError("API health timeout")
             fl(
                 "test",
-                "integration_test/duitsense_test.dart",
+                "integration_test/receipt_import_test.dart"
+                if receipts else "integration_test/duitsense_test.dart",
                 "-d",
                 "emulator-5554",
                 "--dart-define=DUITSENSE_API_URL=http://10.0.2.2:18080/api/v1",

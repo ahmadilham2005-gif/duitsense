@@ -1,4 +1,20 @@
-# Android Gmail verification · 24 December 2026
+# Android Gmail verification
+
+## 25 December 2026 — Native OCR on the Pixel 7 emulator
+
+The [repeatable Android journey](../tools/local_qa/README.md#android-receipt-and-replay-checks) passed on the Pixel 7 emulator. It rendered a synthetic PNG and an image-only PDF and verified the parsed date, merchant, amount, direction and category through native OCR. With a disposable account, the RM50 expense reduced RM590 to RM540. Replaying the same message fingerprint returned HTTP 409 and left RM540. A separate text credit added RM10.25 once. Replaying it also returned HTTP 409 and left RM550.25. These checks used the authenticated API directly after parsing. Google sign-in, live mailbox scans and the review UI remain separate checks.
+
+### Earlier standalone OCR check
+
+The Android reader at commit `84658a4` processed a synthetic PNG and a one-page PDF containing only that image. A temporary Flutter integration test passed each attachment through `receiptBody`, the Android method channel, ML Kit and `parseReceipt`. Both returned Petronas, RM50.00, Transport and an eligible transaction. The recognized text included 24 December 2026. No Gmail inbox was accessed and no transaction was saved.
+
+This one clean fixture verifies the native path for both formats. It does not measure accuracy on real receipts. The temporary test used a separate Android namespace and application ID. The standard app remained installed after cleanup.
+
+For the live demonstration, use an approved test inbox and disposable financial account. Scan a receipt, verify its date and direction, save once, scan again and confirm the balance changes only once. Repeat with an income credit and check that it appears in the income ledger.
+
+Earlier results below refer to their original builds. The historical image exclusion check no longer describes the current reader.
+
+## 24 December 2026
 
 ## Integrated Android sign-off · 6d561df
 

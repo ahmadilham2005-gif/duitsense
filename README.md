@@ -106,11 +106,13 @@ Register an account and set up your pay cycle. Release builds require an HTTPS A
 
 ### Optional Gmail receipt import
 
-Sign in to DuitSense and open **Expenses → Review email receipts**. Check the receipt details before saving. Android supports email text and HTML. Android 15 and newer also read PDFs with embedded text. Image-only receipts are skipped.
+Sign in to DuitSense and open **Expenses → Review email receipts**. Check the receipt details before saving. Android reads plain text and HTML and uses on-device OCR for images and scanned PDFs. Verify the amount, date and transaction direction before saving.
 
 See [Android Gmail setup](docs/ANDROID_GMAIL_SETUP.md) for the Web client ID, signing certificate and test inbox configuration. See [Android test results](docs/ANDROID_GMAIL_TEST_REPORT.md) for the integrated checks.
 
 ## Development
+
+See the [six-minute demonstration rehearsal](docs/demo-rehearsal.md) and [isolated Android checks](tools/local_qa/README.md) before running integration tests on an emulator with an existing installation.
 
 - **Flutter** — Run `flutter analyze` and `flutter test` from `mobile`.
 - **Backend** — From `backend`, install `pytest` and `httpx`, then run `python -m pytest -q profiling/tests`. Set `PROFILE_TEST_DATABASE_URL` to a separate, disposable PostgreSQL database to include database tests.

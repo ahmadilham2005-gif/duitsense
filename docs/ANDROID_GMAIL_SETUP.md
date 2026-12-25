@@ -1,6 +1,6 @@
 # Gmail receipt review on Android
 
-Optional, on demand, independent of DuitSense login and push notifications. Receipt import uses embedded text only. No new database migration is needed. Use the existing google_sign_in 7.2.0, HTTP, crypto and HTML dependencies. Keep the existing iOS callback setup. Database owners should verify migration 004_import.sql on a disposable local database.
+Gmail import is optional, on demand, independent of DuitSense login and push notifications. Android uses ML Kit for on-device text recognition. Use a disposable database with the current [financial schema](financial-insights.md#deployment) for testing.
 
 ## Configure a test build
 
@@ -24,14 +24,14 @@ Open **Expenses → Review email receipts → Connect test Gmail**. Confirm the 
 | Input | Android handling |
 |---|---|
 | Plain text and HTML | Reads nested MIME parts, selecting one alternative to avoid counting the same amount twice. |
-| PDF | Android 15 (API 35) or newer reads embedded text from up to five pages. Earlier Android versions skip PDF content. |
-| Images | All image attachments, including PNG, JPEG and WebP, are ignored. Image-only PDFs have no text to import. |
+| PDF | On Android 15 or later, each page uses embedded text when available. Pages without text and pages on older Android versions are rendered for OCR. |
+| Images | The app attempts OCR on decodable images. Empty or unreadable images are skipped. |
 
 Each decoded part is limited to 2,000,000 bytes. The reader skips oversized parts and rejects PDFs over five pages. An unreadable attachment can prevent a message from appearing. If an email includes an image, the scanner can still import a valid receipt from its text or a supported PDF.
 
-Check the merchant, amount, date and category. Only eligible single-amount MYR expenses can be saved. Tap **Edit details** to correct the amount, date or category, then **Review changes**. Confirm the expense only once. The date must fall in the active cycle through today in Malaysia. Skip bills already entered separately. Reopen the screen to scan again or disconnect. See the [verification report](ANDROID_GMAIL_TEST_REPORT.md) for examples and pending device checks.
+Check the merchant, amount, date and category. Verify whether the transaction is an expense or income. A valid date and a single eligible MYR amount are required. Tap **Edit details** to correct the amount, date or category, then **Review changes**. Confirm each transaction only once. The date must fall in the active cycle through today in Malaysia. Skip bills already entered separately. Use **Scan again** to repeat the check. See the [verification report](ANDROID_GMAIL_TEST_REPORT.md) for examples and pending device checks.
 
-Only the cycle, date, amount, category and SHA-256 fingerprint of the Google account ID and message ID go to the authenticated budget endpoint. The database labels the expense GMAIL. Replaying the same message for the same user is blocked, but different email copies or manual entries may describe the same purchase. No email body, token or merchant preview is submitted. Leaving the screen clears previews. Disconnect revokes Google access and leaves saved expenses intact. Google Account permissions can also revoke access.
+Both requests send the cycle, transaction date, amount and a fingerprint derived from the Google account ID and message ID. Expenses include the category. Income includes the payer name shown in the merchant field. Replaying the same message for the same user is blocked, but different email copies or manual entries may describe the same purchase. The save request excludes the email body, attachments and Google access token. Leaving the screen clears previews. Disconnect revokes Google access and leaves saved expenses intact. Google Account permissions can also revoke access.
 
 ## Troubleshooting and release
 
