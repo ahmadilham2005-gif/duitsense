@@ -9,7 +9,7 @@
 
 DuitSense is a mobile budgeting app for Android and iOS. It turns a pay cycle, available cash and upcoming commitments into a daily spending estimate in Malaysian ringgit.
 
-[Try the demo](#try-the-demo) · [Local setup](#run-with-a-local-account) · [Architecture](#architecture) · [Development](#development)
+[Try the demo](#try-the-demo) · [Local setup](#run-with-a-local-account) · [Architecture](#architecture) · [Development](#development) · [Creators](#creators)
 
 ## Try the demo
 
@@ -114,8 +114,15 @@ See the [six-minute demonstration rehearsal](docs/demo-rehearsal.md) and [isolat
 
 Regenerate the [logo](mobile/brand/mark.svg), wordmarks and platform icons on macOS by running `swift brand/export.swift` from `mobile`.
 
-## Project
+## Creators
 
 **Universiti Sains Malaysia · CAT304 · Group 33**
+
+| Creator | GitHub |
+| --- | --- |
+| Ahmad Ilham · Team lead | [@ahmadilham2005-gif](https://github.com/ahmadilham2005-gif) |
+| Arif | [@arif065](https://github.com/arif065) |
+| Ammar Syarif Azali | [@SirrCartierr](https://github.com/SirrCartierr) |
+| Aiman Faris | [@aimanfaris10](https://github.com/aimanfaris10) |
 
 In the [six-minute rehearsal](docs/demo-rehearsal.md), Ilham (team lead) covers cycle setup, daily limits and privacy. Arif demonstrates bills and expenses, Ammar explains forecasts and Insights, and Aiman covers alerts. Prepare an account with historical spending for the forecast segment.
