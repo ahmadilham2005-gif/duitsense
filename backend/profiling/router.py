@@ -6,7 +6,7 @@ from typing import Annotated
 
 from auth.database import get_connection
 from auth.security import get_current_user_id
-from budget.schedule import schedule
+from budget.schedule import recurring_category, schedule
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -171,9 +171,30 @@ def dashboard(cur, user_id, cycle, *, today=None):
         }
         for b in cur.fetchall()
     ]
-    if not analytics.enabled(cur):
-        return summarize(cycle, expenses, bills, today)
     result = summarize(cycle, expenses, bills, today)
+    cur.execute(
+        """SELECT name,frequency,next_due_date,amount FROM bill
+           WHERE user_id=%s AND is_active='Y' AND frequency <> 'ONCE'
+           AND next_due_date >= %s ORDER BY next_due_date,name""",
+        (user_id, cycle["next_payday"]),
+    )
+    result["later_bills"] = [
+        dict(name=b["name"], frequency=b["frequency"], due_date=b["next_due_date"],
+             amount_cents=cents(b["amount"])) for b in cur.fetchall()
+    ]
+    cur.execute(
+        """SELECT e.expense_id,e.expense_date,e.amount,e.merchant,c.name AS category
+           FROM expense e JOIN category c USING(category_id)
+           WHERE e.user_id=%s AND e.cycle_id=%s AND e.source IN ('MANUAL','GMAIL')
+           ORDER BY e.expense_date DESC,e.expense_id DESC""", (user_id, cycle["cycle_id"]),
+    )
+    result["bill_candidates"] = [
+        dict(expense_id=e["expense_id"], date=e["expense_date"], merchant=e["merchant"],
+             category=e["category"], amount_cents=cents(e["amount"]))
+        for e in cur.fetchall() if recurring_category(e["category"])
+    ]
+    if not analytics.enabled(cur):
+        return result
     spent = result["non_bill_today_cents"]
     available = result["before_buffer_cents"] + spent
     allowance = (

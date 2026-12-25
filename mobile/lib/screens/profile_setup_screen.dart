@@ -15,12 +15,13 @@ class ProfileSetupScreen extends StatefulWidget {
     required this.onExpired,
     this.onLogout,
     this.onData,
+    this.onReceipts,
     this.cycle,
   });
   final Json? cycle;
   final Future<void> Function(Json) onSave;
   final VoidCallback onExpired;
-  final VoidCallback? onLogout, onData;
+  final VoidCallback? onLogout, onData, onReceipts;
 
   @override
   State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
@@ -166,6 +167,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 : tr('Edit pay cycle'),
           ),
           actions: [
+            if (widget.onReceipts != null)
+              IconButton(
+                tooltip: tr('Expense history & receipts'),
+                onPressed: widget.onReceipts,
+                icon: const Icon(Icons.receipt_long_outlined),
+              ),
             if (widget.onData != null)
               IconButton(
                 tooltip: tr('Data management'),

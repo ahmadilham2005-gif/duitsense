@@ -76,14 +76,14 @@ void main() {
     expect(find.text('RM 30.15'), findsOneWidget);
     expect(find.byTooltip('Pay cycle options'), findsNothing);
     for (final item in [
-      ('Expenses', 'Food'),
+      ('Flow', 'Food'),
       ('Bills', 'Mobile plan'),
       ('Insights', 'Balanced'),
       ('Alerts', 'Cycle reminders'),
     ]) {
       await tester.tap(
         find.byIcon(switch (item.$1) {
-          'Expenses' => Icons.receipt_long_outlined,
+          'Flow' => Icons.receipt_long_outlined,
           'Bills' => Icons.event_note_outlined,
           'Insights' => Icons.insights_outlined,
           _ => Icons.notifications_outlined,

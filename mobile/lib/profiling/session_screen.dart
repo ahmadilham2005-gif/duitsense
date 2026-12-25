@@ -1,3 +1,5 @@
+import '../local_receipts/receipt_history.dart';
+import '../local_receipts/photo_input.dart';
 import '../screens/account_tools.dart';
 import '../language.dart';
 import '../preferences.dart';
@@ -126,6 +128,13 @@ class _SessionScreenState extends State<SessionScreen> {
       if (userId != me['user_id']) receipts = ReceiptSession();
       userId = me['user_id'] as int?;
       account = me;
+      if (supportsPhotos && userId != null) {
+        try {
+          await api.rememberOwner(userId!);
+        } catch (_) {
+          /* Never block sign-in. */
+        }
+      }
       await display.load(userId);
       if (!mounted) return;
       name = me['display_name'] as String? ?? 'there';
@@ -248,6 +257,9 @@ class _SessionScreenState extends State<SessionScreen> {
             },
           ),
           _Page.setup => ProfileSetupScreen(
+            onReceipts: supportsPhotos && userId != null
+                ? () => openHistory(context, api, userId!)
+                : null,
             onData: () async {
               final result = await Navigator.push<String>(
                 context,
@@ -288,6 +300,12 @@ class _SessionScreenState extends State<SessionScreen> {
                       Text(tr(notice!), textAlign: TextAlign.center),
                       const SizedBox(height: 16),
                       FilledButton(onPressed: _load, child: Text(tr('Retry'))),
+                      if (supportsPhotos)
+                        TextButton.icon(
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: Text(tr('Offline receipts')),
+                          onPressed: () => openOfflineHistory(context, api),
+                        ),
                       TextButton(
                         onPressed: _logout,
                         child: Text(tr('Sign out')),

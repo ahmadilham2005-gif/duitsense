@@ -353,7 +353,16 @@ def test_budget(database):
                 api.post("budget/expenses", json={**expense, **invalid}).status_code
                 == 422
             )
-        assert api.post("budget/expenses", json=expense).status_code == 201
+        manual = {**expense, "merchant": "Cafe", "request_id": uuid4().hex}
+        first = api.post("budget/expenses", json=manual)
+        assert first.status_code == 201
+        assert api.post("budget/expenses", json=manual).json() == first.json()
+        assert api.post("budget/expenses", json={**manual, "amount": "9"}).status_code == 409
+        assert api.post("budget/expenses", json={**manual, "photo": "unexpected"}).status_code == 422
+        items = api.get("budget/expenses/manual").json()["items"]
+        assert [e["expense_id"] for e in items if e["request_id"] == manual["request_id"]] == [
+            first.json()["expense_id"]
+        ]
         result = api.get("insights").json()
         assert result["non_bill_today_cents"] == 231
         inputs = api.get("profile/forecast-inputs").json()
@@ -548,3 +557,25 @@ def test_alerts_and_receipts(database, monkeypatch):
                 ]
                 is None
             )
+
+
+def test_recurring_expense(database):
+    with TestClient(app, base_url="http://testserver/api/v1/") as api:
+        token = api.post("auth/register", json={
+            "display_name": "Bills", "email": "bills@example.org", "password": "test-password"
+        }).json()["access_token"]
+        api.headers.update({"Authorization": f"Bearer {token}"})
+        cycle = api.post("profile/cycle", json=BODY).json()["cycle_id"]
+        plan = {"name": "Spotify", "frequency": "MONTHLY"}
+        item = {"category": "Subscriptions", "amount": 15, "cycle_id": cycle,
+                "request_id": uuid4().hex, "recurring": plan}
+        first = api.post("budget/expenses", json=item)
+        assert first.status_code == 201
+        assert api.post("budget/expenses", json=item).json() == first.json()
+        assert api.post("budget/expenses", json={**item, "request_id": uuid4().hex}).status_code == 422
+        result = api.get("insights").json()
+        assert result["spent_today_cents"] == 1500
+        assert result["non_bill_today_cents"] == 0
+        assert result["upcoming_bills"] == []
+        assert result["later_bills"][0]["due_date"] == "2027-01-14"
+        assert result["bill_candidates"] == []

@@ -4,8 +4,10 @@
 <dict>
     <key>NSFaceIDUsageDescription</key>
     <string>Unlock your DuitSense account on this device.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Photograph a receipt for a manual expense on this device.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Choose a photo for your DuitSense profile.</string>
+    <string>Choose a profile picture or a receipt to keep on this device.</string>
     <key>FirebaseMessagingInstallationIdEnabled</key>
     <true/>
     <key>GIDClientID</key>

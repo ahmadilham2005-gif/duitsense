@@ -237,6 +237,7 @@ Future<void> reviewReceipts(BuildContext context, DashboardScreen home) async {
       builder: (_) => ReceiptScreen(
         home.api!,
         home.data.cycle['cycle_id'],
+        cycleStart: home.data.cycle['start_date'],
         session: home.receiptSession,
         onSaved: () {
           changed = true;

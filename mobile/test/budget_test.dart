@@ -29,6 +29,47 @@ class Recorder extends ApiService {
 }
 
 void main() {
+  for (final status in ['missing', 'empty', 'available']) {
+    testWidgets(
+      'Bills shows saved expense section when candidates are $status',
+      (t) async {
+        final api = Recorder();
+        addTearDown(api.close);
+        final profile = sampleProfile();
+        if (status != 'missing')
+          profile.raw['bill_candidates'] = [
+            if (status == 'available')
+              {
+                'merchant': 'Spotify',
+                'date': '2026-12-24',
+                'expense_id': 1,
+                'amount_cents': 1590,
+              },
+          ];
+        await t.pumpWidget(
+          MaterialApp(
+            home: DashboardScreen(
+              api: api,
+              data: profile,
+              name: 'Test',
+              onLogout: () {},
+              onRefresh: () {},
+            ),
+          ),
+        );
+        await t.tap(find.text('Bills'));
+        await t.pumpAndSettle();
+        expect(find.text('Track a saved expense'), findsOneWidget);
+        if (status == 'missing')
+          expect(find.textContaining('Restart the updated'), findsOneWidget);
+        if (status == 'empty')
+          expect(find.textContaining('No unlinked'), findsOneWidget);
+        if (status == 'available')
+          expect(find.byTooltip('Track as recurring'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets(
     'receipt review opens without signing in or saving automatically',
     (tester) async {
@@ -49,7 +90,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Expenses'));
+      final destinations = tester.widgetList<NavigationDestination>(
+        find.byType(NavigationDestination),
+      );
+      expect(destinations.map((item) => item.label).take(4), [
+        'Home',
+        'Insights',
+        'Flow',
+        'Bills',
+      ]);
+      await tester.tap(find.text('Flow'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Review email receipts'));
       await tester.pumpAndSettle();
@@ -122,7 +172,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Expenses'));
+    await tester.tap(find.text('Flow'));
     await tester.pumpAndSettle();
     expect(find.text('Review email receipts'), findsOneWidget);
     await tester.tap(find.text('Add expense'));
@@ -146,4 +196,55 @@ void main() {
     });
     expect(refreshed, isTrue);
   });
+
+  for (final oneOff in [false, true]) {
+    testWidgets('subscription saving with one-off = $oneOff', (t) async {
+      final api = Recorder();
+      addTearDown(api.close);
+      await t.pumpWidget(
+        MaterialApp(
+          home: DashboardScreen(
+            api: api,
+            data: sampleProfile(),
+            name: 'Test',
+            onLogout: () {},
+            onRefresh: () {},
+          ),
+        ),
+      );
+      await t.tap(find.text('Flow'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Add expense'));
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Merchant (optional)'),
+        'Spotify',
+      );
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Amount (RM)'),
+        '15.90',
+      );
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Category'),
+        'Subscription',
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Recurring bill'), findsOneWidget);
+      if (oneOff) {
+        final menu = find.byType(DropdownButton<String>);
+        await t.ensureVisible(menu);
+        await t.pumpAndSettle();
+        await t.tap(menu);
+        await t.pumpAndSettle();
+        await t.tap(find.text('One-off only').last);
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(
+        api.calls.single['recurring'],
+        oneOff ? null : {'name': 'Spotify', 'frequency': 'MONTHLY'},
+      );
+    });
+  }
 }

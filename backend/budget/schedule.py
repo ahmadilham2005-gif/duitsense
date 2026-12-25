@@ -4,6 +4,11 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 
+def recurring_category(category):
+    label = " ".join(category.lower().replace("&", " and ").split())
+    return label in {"bills and utilities", "bills", "utilities", "subscription", "subscriptions"}
+
+
 def occurrences(start, frequency, payday):
     """Include the first date on/after payday so payment can advance next_due_date."""
     due = start

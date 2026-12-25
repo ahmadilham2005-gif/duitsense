@@ -21,6 +21,58 @@ String tr(String text) {
 }
 
 const _malay = <String, String>{
+  'Refresh saved expenses': 'Muat semula perbelanjaan tersimpan',
+  'Restart the updated receipt API and refresh to load saved expenses.': 'Mulakan semula API resit yang dikemas kini dan muat semula perbelanjaan.',
+  'No unlinked Bills & Utilities or Subscriptions expenses in this account and pay cycle.': 'Tiada perbelanjaan Bil & Utiliti atau Langganan yang belum dipautkan untuk akaun dan kitaran ini.',
+  'Check the existing bill name and frequency.':
+      'Semak nama dan kekerapan bil sedia ada.',
+  'No nearby bill date. Check the bill or save as one-off.':
+      'Tiada tarikh bil berdekatan. Semak bil atau simpan sekali sahaja.',
+  'This bill occurrence is already paid.':
+      'Bil untuk tempoh ini sudah dibayar.',
+  'This payment counts once. The next bill uses this amount. Match the existing bill name to update it.': 'Bayaran ini dikira sekali. Bil seterusnya menggunakan jumlah ini. Gunakan nama bil sedia ada untuk mengemas kininya.',
+  'Recurring after this cycle': 'Bil berulang selepas kitaran ini',
+  'Enter a bill name': 'Masukkan nama bil',
+  'Track a saved expense': 'Jejak perbelanjaan tersimpan',
+  'Recurring bill': 'Bil berulang',
+  'One-off only': 'Sekali sahaja',
+  'Track bill': 'Jejak bil',
+  'Track as recurring': 'Jejak sebagai bil berulang',
+  'Only the phone copy will be deleted. The expense stays unchanged.':
+      'Hanya salinan dalam telefon akan dipadam. Perbelanjaan kekal sama.',
+  'Remove receipt?': 'Buang resit?',
+  'Replace': 'Ganti',
+  'Retake': 'Ambil semula',
+  'Attach receipt (optional)': 'Lampirkan resit (pilihan)',
+  'Kept on this phone only.': 'Disimpan pada telefon ini sahaja.',
+  'View receipt': 'Lihat resit',
+  'Save without receipt': 'Simpan tanpa resit',
+  'Gallery': 'Galeri',
+  'Take photo': 'Ambil gambar',
+  'Export': 'Eksport',
+  'Offline. Showing receipts on this phone.':
+      'Luar talian. Memaparkan resit pada telefon ini.',
+  'Awaiting expense link': 'Menunggu pautan perbelanjaan',
+  'Receipts restored': 'Resit dipulihkan',
+  'Encrypted backup saved.': 'Sandaran disulitkan telah disimpan.',
+  'Not enough phone storage. Free space and retry.':
+      'Storan tidak mencukupi. Kosongkan ruang dan cuba lagi.',
+  'No receipts saved on this phone.': 'Tiada resit disimpan pada telefon ini.',
+  'Choose a local folder outside DuitSense. Keep your passphrase safe. It cannot be reset.': 'Pilih folder tempatan di luar DuitSense. Simpan frasa laluan dengan selamat kerana ia tidak boleh ditetapkan semula.',
+  'Receipt photos stay on this device. Select a receipt to zoom.':
+      'Foto resit kekal pada peranti ini. Pilih resit untuk zum.',
+  'Use at least 12 characters.': 'Gunakan sekurang-kurangnya 12 aksara.',
+  'Passphrases differ.': 'Frasa laluan tidak sama.',
+  'Repeat passphrase': 'Ulang frasa laluan',
+  'Backup passphrase': 'Frasa laluan sandaran',
+  'Export encrypted backup': 'Eksport sandaran disulitkan',
+  'Receipt backup': 'Sandaran resit',
+  'Expenses without a receipt': 'Perbelanjaan tanpa resit',
+  'Expense history & receipts': 'Sejarah perbelanjaan dan resit',
+  'Offline receipts': 'Resit luar talian',
+  'Remove receipt': 'Buang resit',
+  'Replace receipt': 'Ganti resit',
+  'Attach receipt': 'Lampirkan resit',
   'Today': 'Hari ini',
   'Balance': 'Baki',
   'Profile': 'Profil',

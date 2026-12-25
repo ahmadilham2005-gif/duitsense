@@ -18,6 +18,81 @@ class Capture extends ApiService {
 }
 
 void main() {
+  test('income distinguishes labelled balances and ambiguous payments', () {
+    Json read(String body) => parseReceipt('$body\n2026-12-25')!;
+    expect(
+      read('Available balance RM200.00 Payment received RM10.00')['amount'],
+      '10.00',
+    );
+    expect(
+      read('Payment received RM10.00 Current balance MYR200')['eligible'],
+      true,
+    );
+    expect(read('Payment received RM10.00 Amount RM20.00')['eligible'], false);
+    expect(read('Payment received RM10.00 Amount MYR10')['eligible'], true);
+    expect(read('Payment received RM250,000.00')['eligible'], true);
+    expect(
+      read('Payment received RM10.00 Payment received RM10.00')['eligible'],
+      false,
+    );
+    expect(
+      read(
+        'Protected by PIDM up to RM250,000 per depositor. Payment received RM10.00',
+      )['amount'],
+      '10.00',
+    );
+    for (final extra in [
+      'pending',
+      'OTP',
+      'refund',
+      'Payment received RM20',
+      'failed',
+    ]) {
+      final row = parseReceipt(
+        'Payment received RM10 Amount RM10 $extra 2026-12-25',
+      );
+      expect(row?['eligible'], isNot(true));
+    }
+  });
+  testWidgets('confirm only the payment, excluding PIDM coverage', (t) async {
+    final api = Capture();
+    await t.pumpWidget(MaterialApp(home: ReceiptScreen(api, 7)));
+    final dynamic state = t.state(find.byType(ReceiptScreen));
+    final row = parseReceipt(
+      'Payment received RM10.00\nProtected by PIDM up to RM250,000 per depositor\n2026-12-25',
+    )!..['fingerprint'] = 'd' * 64;
+    state.setState(() {
+      state.rows.add(row);
+    });
+    await t.pumpAndSettle();
+    expect(find.textContaining('250000'), findsNothing);
+    expect(find.textContaining('I received'), findsNothing);
+    final button = find.text('Confirm and save income');
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    expect(api.path, isNull);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(api.path, 'income');
+    expect(api.payload['amount'], '10.00');
+  });
+
+  testWidgets('receipt before active cycle explains the date without posting', (
+    t,
+  ) async {
+    final api = Capture();
+    await t.pumpWidget(
+      MaterialApp(home: ReceiptScreen(api, 7, cycleStart: '2026-12-20')),
+    );
+    final dynamic state = t.state(find.byType(ReceiptScreen));
+    final row = parseReceipt('Payment MYR62.90 19 Dec 2026')!
+      ..['fingerprint'] = 'a' * 64;
+    state.rows.add(row);
+    await state.save({...row});
+    await t.pump();
+    expect(api.path, isNull);
+    expect(row['saveError'], contains('2026-12-20'));
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   const day = '2026-12-24';
   for (final entry in {
@@ -233,10 +308,15 @@ void main() {
         income ? 'Confirm and save income' : 'Confirm and save expense',
       );
       await t.ensureVisible(label);
+      await t.pumpAndSettle();
       await t.tap(label);
       await t.pump();
       expect(api.path, income ? 'income' : 'receipts');
       expect(api.payload['cycle_id'], 7);
+      expect(
+        api.payload['recurring'],
+        income ? null : {'name': 'TNB', 'frequency': 'MONTHLY'},
+      );
       expect(api.payload['fingerprint'], 'a' * 64);
       expect(
         api.payload[income ? 'payer' : 'category'],
@@ -268,13 +348,13 @@ void main() {
                   ),
                 ),
               ),
-              child: const Text('Expenses'),
+              child: const Text('Flow'),
             ),
           ),
         ),
       ),
     );
-    await t.tap(find.text('Expenses'));
+    await t.tap(find.text('Flow'));
     await t.pumpAndSettle();
     final dynamic state = t.state(find.byType(ReceiptScreen));
     final expense = parseReceipt('Payment RM25\nMerchant: TNB\n2026-12-24')!
@@ -293,7 +373,7 @@ void main() {
       await t.tap(button);
       await t.pumpAndSettle();
       expect(find.byType(ReceiptScreen), findsOneWidget);
-      expect(find.text('Expenses'), findsNothing);
+      expect(find.text('Flow'), findsNothing);
       expect(button, findsNothing);
       expect(api.path, type == 'expense' ? 'receipts' : 'income');
       expect(state.busy, false);
@@ -304,7 +384,7 @@ void main() {
     expect(count, 2);
     await t.pageBack();
     await t.pumpAndSettle();
-    expect(find.text('Expenses'), findsOneWidget);
+    expect(find.text('Flow'), findsOneWidget);
     session.clear();
     expect(session.saved, isEmpty);
   });
