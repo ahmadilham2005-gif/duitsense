@@ -84,7 +84,7 @@ class ApiService {
   // Tie offline access to the last validated session, never to a global user.
   String? get _offlineKey => _token == null
       ? null
-      : 'offline.' + sha256.convert(utf8.encode('$base:$_token')).toString();
+      : 'offline.${sha256.convert(utf8.encode('$base:$_token'))}';
   Future<void> rememberOwner(int id) async {
     final key = _offlineKey;
     if (key != null) await _storage.write(key: key, value: '$id');

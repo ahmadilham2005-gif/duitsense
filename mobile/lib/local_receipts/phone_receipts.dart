@@ -50,8 +50,9 @@ class _Reader {
     if (offset + 4 > data.length) throw const FormatException();
     final count = ByteData.sublistView(data).getUint32(offset);
     offset += 4;
-    if (count == 0 || count > max || offset + count > data.length)
+    if (count == 0 || count > max || offset + count > data.length) {
       throw const FormatException();
+    }
     offset += count;
     return Uint8List.sublistView(data, offset - count, offset);
   }
@@ -85,8 +86,9 @@ class PhoneReceipts {
       }
       stored = base64Encode(randomBytes(32));
       await _secrets.write(key: name, value: stored);
-      if (await _secrets.read(key: name) != stored)
+      if (await _secrets.read(key: name) != stored) {
         throw const ReceiptError('Could not protect receipts.');
+      }
     }
     return PhoneReceipts(dir, scope, base64Decode(stored));
   }
@@ -98,10 +100,11 @@ class PhoneReceipts {
 
   Future<void> checkSpace(int bytes) async {
     final free = await receiptChannel.invokeMethod<int>('free');
-    if (free == null || free < bytes + 2 * 1024 * 1024)
+    if (free == null || free < bytes + 2 * 1024 * 1024) {
       throw const ReceiptError(
         'Not enough phone storage. Free space and retry.',
       );
+    }
   }
 
   Future<Uint8List> _crypt(
@@ -129,8 +132,9 @@ class PhoneReceipts {
       final row = PhotoRecord(jsonDecode(utf8.decode(bytes)) as Json);
       if (row.id != id ||
           row.fields['owner'] != owner ||
-          await h.length() != 4 + size + row.size + 28)
+          await h.length() != 4 + size + row.size + 28) {
         throw const FormatException();
+      }
       return row;
     } finally {
       await h.close();
@@ -165,8 +169,9 @@ class PhoneReceipts {
       'photo/${row.id}',
     );
     if (raw.length != row.size ||
-        sha256.convert(raw).toString() != row.fields['hash'])
+        sha256.convert(raw).toString() != row.fields['hash']) {
       throw const FormatException();
+    }
     return raw;
   }
 
@@ -175,8 +180,9 @@ class PhoneReceipts {
         jpeg.length > maxPhoto ||
         jpeg.first != 255 ||
         jpeg[1] != 216 ||
-        jpeg.last != 217)
+        jpeg.last != 217) {
       throw const ReceiptError('Choose a readable photo under 6 MB.');
+    }
     await checkSpace(jpeg.length + 65568);
     final key = id ?? newRequest();
     final now = DateTime.now().toUtc().toIso8601String();
@@ -206,8 +212,9 @@ class PhoneReceipts {
                 ..add(photo))
               .takeBytes();
       await temp.writeAsBytes(data, flush: true);
-      if (sha256.convert(await temp.readAsBytes()) != sha256.convert(data))
+      if (sha256.convert(await temp.readAsBytes()) != sha256.convert(data)) {
         throw const FormatException();
+      }
       await temp.rename(target.path);
     } finally {
       if (await temp.exists()) await temp.delete();
@@ -220,8 +227,9 @@ class PhoneReceipts {
   }
 
   Future<Uint8List> _derive(String password, Uint8List salt) async {
-    if (password.length < 12)
+    if (password.length < 12) {
       throw const ReceiptError('Use at least 12 characters.');
+    }
     return (await receiptChannel.invokeMethod<Uint8List>('derive', {
       'password': password,
       'salt': salt,
@@ -234,8 +242,9 @@ class PhoneReceipts {
     final key = await _derive(password, salt);
     final body = BytesBuilder(copy: false);
     for (final row in rows) {
-      if (body.length + row.size + 65544 > backupLimit)
+      if (body.length + row.size + 65544 > backupLimit) {
         throw const ReceiptError('Select fewer receipts for this backup.');
+      }
       body.add(_frame(utf8.encode(jsonEncode(row.fields))));
       body.add(_frame(await image(row)));
     }
@@ -250,8 +259,9 @@ class PhoneReceipts {
   Future<int> restore(Uint8List data, String password) async {
     if (data.length < 49 ||
         data.length > backupLimit + 48 ||
-        ascii.decode(data.sublist(0, 4)) != 'DSR1')
+        ascii.decode(data.sublist(0, 4)) != 'DSR1') {
       throw const FormatException();
+    }
     final key = await _derive(password, data.sublist(4, 20));
     final plain = await _crypt(
       'open',
@@ -261,10 +271,11 @@ class PhoneReceipts {
     );
     final reader = _Reader(plain);
     final existing = await records();
-    if (unreadable > 0)
+    if (unreadable > 0) {
       throw const ReceiptError(
         'Some local records are unreadable. Restore stopped.',
       );
+    }
     final ids = existing.map((r) => r.id).toSet();
     final expenses = existing.map((r) => r.expense).whereType<int>().toSet();
     final requests = existing
@@ -280,13 +291,15 @@ class PhoneReceipts {
       _file(row.id);
       if (row.fields['owner'] != owner ||
           row.size != jpeg.length ||
-          row.fields['hash'] != sha256.convert(jpeg).toString())
+          row.fields['hash'] != sha256.convert(jpeg).toString()) {
         throw const FormatException();
+      }
       final request = row.fields['request_id'];
       if (!ids.add(row.id) ||
           (row.expense != null && !expenses.add(row.expense!)) ||
-          (request != null && !requests.add(request)))
+          (request != null && !requests.add(request))) {
         continue;
+      }
       pending.add((row, jpeg));
     }
     await checkSpace(pending.fold<int>(0, (n, e) => n + e.$2.length + 65568));

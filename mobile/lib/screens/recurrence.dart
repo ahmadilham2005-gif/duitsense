@@ -161,11 +161,12 @@ Future<void> linkBill(
                         );
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } on ApiError catch (e) {
-                        if (ctx.mounted)
+                        if (ctx.mounted) {
                           change(() {
                             saving = false;
                             error = e.message;
                           });
+                        }
                       }
                     },
               child: Text(tr('Track bill')),

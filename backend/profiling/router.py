@@ -182,8 +182,10 @@ def dashboard(cur, user_id, cycle, *, today=None):
         dict(name=b["name"], frequency=b["frequency"], due_date=b["next_due_date"],
              amount_cents=cents(b["amount"])) for b in cur.fetchall()
     ]
+    # Older expense tables lack merchant. Keep their dashboard and alerts usable.
     cur.execute(
-        """SELECT e.expense_id,e.expense_date,e.amount,e.merchant,c.name AS category
+        """SELECT e.expense_id,e.expense_date,e.amount,
+                  to_jsonb(e)->>'merchant' AS merchant,c.name AS category
            FROM expense e JOIN category c USING(category_id)
            WHERE e.user_id=%s AND e.cycle_id=%s AND e.source IN ('MANUAL','GMAIL')
            ORDER BY e.expense_date DESC,e.expense_id DESC""", (user_id, cycle["cycle_id"]),

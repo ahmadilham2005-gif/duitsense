@@ -93,7 +93,7 @@ Json? _paymentTemplate(String raw) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAllMapped(
         RegExp(r'\b(RM|MYR)\s*(\d+)\.\s+(\d\d)\b', caseSensitive: false),
-        (m) => m[1]! + m[2]! + '.' + m[3]!,
+        (m) => '${m[1]!}${m[2]!}.${m[3]!}',
       )
       .trim();
   RegExp pattern(String p) => RegExp(p, caseSensitive: false);
@@ -142,8 +142,9 @@ Json? _paymentTemplate(String raw) {
       !grab &&
       !apple &&
       !gateway &&
-      !discounted)
+      !discounted) {
     return null;
+  }
   final all = pattern(r'\b' + money).allMatches(text).toList();
   if (all.isEmpty) return null;
   final totals = pattern(
@@ -241,7 +242,7 @@ Json? _paymentTemplate(String raw) {
       : !validReceiptAmount(value)
       ? 'No positive payment total'
       : status != null
-      ? 'Check payment status (' + status[0]! + ')'
+      ? 'Check payment status (${status[0]!})'
       : has(r'\b(?:USD|SGD|GBP|EUR)\s*[\d$]|\d\s*(?:USD|SGD|GBP|EUR)\b')
       ? 'Another currency appears in this receipt'
       : card != null && !all.every(same)
@@ -276,7 +277,7 @@ Json? _paymentTemplate(String raw) {
         ? 'Subscriptions'
         : suggestCategory(merchant) ?? 'Other',
     'eligible': reason == null && day != null,
-    if (reason != null) 'reason': reason,
+    'reason': ?reason,
     if (reason == null && day == null) 'needsDate': true,
   };
 }
@@ -445,16 +446,14 @@ Json? parseReceipt(String text) {
     else if (!['RM', 'MYR'].contains(currency))
       'reason': 'Only MYR is supported.'
     else if (warning != null)
-      'reason': 'Check the message for “' + warning[0]!.trim() + '”.'
+      'reason': 'Check the message for “${warning[0]!.trim()}”.'
     else if (candidates.isEmpty)
       'reason': 'Only an account balance was found.'
     else if (multiIncome && separateCredits)
       'reason': 'Multiple incoming payments detected.'
     else if (amounts.length != 1 && !resolved)
       'reason':
-          'Found ' +
-          amounts.length.toString() +
-          ' amounts. No verified final total.'
+          'Found ${amounts.length} amounts. No verified final total.'
     else if (day == null)
       'reason': 'Missing, invalid or conflicting payment dates.'
     else if (!validReceiptAmount(value))
@@ -481,8 +480,9 @@ String receiptHtml(String raw) {
         RegExp(
           r'(?:^|;)\s*display\s*:\s*none\b',
           caseSensitive: false,
-        ).hasMatch(e.attributes['style'] ?? ''))
+        ).hasMatch(e.attributes['style'] ?? '')) {
       e.remove();
+    }
   }
   for (final e in doc.querySelectorAll('br,p,div,tr,td,th')) {
     e.append(html.parseFragment('\n'));
@@ -862,9 +862,7 @@ class _ReceiptState extends State<ReceiptScreen> {
       final start = widget.cycleStart;
       if (start != null && (row['date'] as String).compareTo(start) < 0) {
         throw ApiError(
-          'Payment predates the active cycle, which starts on ' +
-              start +
-              '. Only payments in this cycle can be saved.',
+          'Payment predates the active cycle, which starts on $start. Only payments in this cycle can be saved.',
         );
       }
       final income = row['direction'] == 'income';

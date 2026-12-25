@@ -36,7 +36,7 @@ void main() {
         final api = Recorder();
         addTearDown(api.close);
         final profile = sampleProfile();
-        if (status != 'missing')
+        if (status != 'missing') {
           profile.raw['bill_candidates'] = [
             if (status == 'available')
               {
@@ -46,6 +46,7 @@ void main() {
                 'amount_cents': 1590,
               },
           ];
+        }
         await t.pumpWidget(
           MaterialApp(
             home: DashboardScreen(
@@ -60,12 +61,15 @@ void main() {
         await t.tap(find.text('Bills'));
         await t.pumpAndSettle();
         expect(find.text('Track a saved expense'), findsOneWidget);
-        if (status == 'missing')
+        if (status == 'missing') {
           expect(find.textContaining('Restart the updated'), findsOneWidget);
-        if (status == 'empty')
+        }
+        if (status == 'empty') {
           expect(find.textContaining('No unlinked'), findsOneWidget);
-        if (status == 'available')
+        }
+        if (status == 'available') {
           expect(find.byTooltip('Track as recurring'), findsOneWidget);
+        }
       },
     );
   }

@@ -108,8 +108,12 @@ void main() {
       debugPrint('QA PASS Home cash=$cash daily=$daily left=$left sen');
     }
 
-    Future<void> tab(int i) =>
-        tap(find.byType(NavigationDestination).at(i), 'tab $i');
+    Future<void> tab(String label) => tap(
+      find.byWidgetPredicate(
+        (widget) => widget is NavigationDestination && widget.label == label,
+      ),
+      label,
+    );
     await t.pumpWidget(const DuitSenseApp());
     await press('No account? Register');
     await fill(0, 'DuitSense Admin');
@@ -137,17 +141,17 @@ void main() {
     await press('Payday');
     await waitFor(find.text('Expected payday balance'), 'Payday card');
     await press('Today');
-    await tab(2);
+    await tab('Bills');
     await press('Add bill');
     await fill(0, 'Rent');
     await fill(1, '50');
     await press('Save');
     await home(59000, 2200, 2200);
-    await tab(2);
+    await tab('Bills');
     await tap(find.byTooltip('Mark paid'), 'Rent payment');
     await press('Mark paid');
     await home(54000, 2200, 2200);
-    await tab(1);
+    await tab('Flow');
     await press('Add expense');
     await fill(1, 'Food');
     await fill(2, '2');
@@ -158,7 +162,7 @@ void main() {
     expect(find.text(rm(2190)), findsWidgets);
     Navigator.of(t.element(find.text('Daily limit from now'))).pop();
     await t.pumpAndSettle();
-    await tab(1);
+    await tab('Flow');
     expect(
       t
           .widget<DashboardScreen>(find.byType(DashboardScreen))
@@ -167,12 +171,12 @@ void main() {
           .any((c) => c['category'] == 'Food' && c['amount_cents'] == 200),
       isTrue,
     );
-    await tab(3);
+    await tab('Insights');
     await waitFor(find.text('Spending'), 'Insights');
     await tap(find.byTooltip('Alerts'), 'Alerts');
     await waitFor(find.text('Cycle reminders'), 'Alerts');
-    await tab(0);
-    await tab(4);
+    await tab('Home');
+    await tab('Profile');
     await t.scrollUntilVisible(
       find.text('Sign out'),
       300,

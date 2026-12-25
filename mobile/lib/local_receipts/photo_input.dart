@@ -33,8 +33,9 @@ Future<Uint8List> preparePhoto(Uint8List data) async {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
       final w = descriptor.width, h = descriptor.height;
-      if (w < 1 || h < 1 || w * h > 80000000)
+      if (w < 1 || h < 1 || w * h > 80000000) {
         throw const ReceiptError('Invalid or oversized image.');
+      }
       final codec = await descriptor.instantiateCodec(
         targetWidth: w >= h && w > 2560 ? 2560 : null,
         targetHeight: h > w && h > 2560 ? 2560 : null,
@@ -45,15 +46,17 @@ Future<Uint8List> preparePhoto(Uint8List data) async {
           final pixels = await picture.toByteData(
             format: ui.ImageByteFormat.rawRgba,
           );
-          if (pixels == null)
+          if (pixels == null) {
             throw const ReceiptError('Cannot read this image.');
+          }
           final result = await compute(_encode, (
             Uint8List.sublistView(pixels),
             picture.width,
             picture.height,
           ));
-          if (result.length > maxPhoto)
+          if (result.length > maxPhoto) {
             throw const ReceiptError('Choose a smaller photo.');
+          }
           return result;
         } finally {
           picture.dispose();
@@ -76,8 +79,9 @@ Future<Uint8List?> pickPhoto(ImageSource source) async {
   );
   if (file == null) return null;
   try {
-    if (await file.length() > 32 * 1024 * 1024)
+    if (await file.length() > 32 * 1024 * 1024) {
       throw const ReceiptError('Choose a smaller photo.');
+    }
     return await preparePhoto(await file.readAsBytes());
   } finally {
     // Only remove picker-created temporary copies, never a gallery original.
@@ -144,10 +148,11 @@ class _PhotoInputState extends State<PhotoInput> {
       final data = await pickPhoto(source);
       if (mounted && data != null) widget.onChanged(data);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => problem = e is ReceiptError ? e.message : 'Could not open photo. Check permissions or choose another image.',
         );
+      }
     } finally {
       if (mounted) {
         setState(() => picking = false);

@@ -9,9 +9,10 @@ import 'phone_receipts.dart';
 import 'photo_input.dart';
 
 void _message(BuildContext context, String text) {
-  if (context.mounted)
+  if (context.mounted) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(tr(text))));
+  }
 }
 
 Future<void> openOfflineHistory(BuildContext context, ApiService api) async {
@@ -23,8 +24,9 @@ Future<void> openOfflineHistory(BuildContext context, ApiService api) async {
       return;
     }
     if (!await verifyDevice()) {
-      if (context.mounted)
+      if (context.mounted) {
         _message(context, 'Unlock this device to view receipts.');
+      }
       return;
     }
     if (await api.offlineOwner() != user || !context.mounted) return;
@@ -100,13 +102,14 @@ class _HistoryState extends State<_History> {
         }
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           busy = false;
           error = db == null
               ? 'Could not open phone storage.'
               : 'Offline. Showing receipts on this phone.';
         });
+      }
     }
   }
 
@@ -119,11 +122,12 @@ class _HistoryState extends State<_History> {
       final entries = await store.records();
       if (mounted) setState(() => photos = entries);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         _message(
           context,
           e is ReceiptError ? e.message : 'Could not complete operation. Check the file, passphrase and phone storage.',
         );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -274,8 +278,9 @@ class _HistoryState extends State<_History> {
         ),
       ),
     );
-    if (ok == true && photo != null)
+    if (ok == true && photo != null) {
       await store.put(details, photo!, id: old?.id);
+    }
   }
 
   Future<void> remove(PhoneReceipts store, PhotoRecord row) async {

@@ -58,8 +58,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
       try {
         await storage!.remove(staged!);
       } catch (_) {
-        if (mounted)
+        if (mounted) {
           setState(() => error = tr('Could not remove the local copy.'));
+        }
         return;
       }
     }
@@ -197,8 +198,9 @@ class _BudgetDialogState extends State<BudgetDialog> {
         final response = await widget.api.budget(path, fields);
         if (staged != null) {
           committed = response['expense_id'] as int?;
-          if (committed == null)
+          if (committed == null) {
             throw const ReceiptError('Check expense history before retrying.');
+          }
         }
       }
       if (staged != null && committed != null) {
