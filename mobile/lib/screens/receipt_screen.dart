@@ -123,10 +123,16 @@ Json? _paymentTemplate(String raw) {
         date,
   );
   final card = cardPattern.firstMatch(text);
+  const transfer = r"you(?:['\u2019]ve| have)? (?:sent|transferred)";
+  const outgoing =
+      r"you['\u2019]ve paid|you paid|successful duitnow qr for|" + transfer;
+  final hasTransfer = has(r'\b' + transfer + r'\s+(?:RM|MYR)\s*\d');
   final direct =
       card ??
       pattern(
-        r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for)\s+" +
+        r"\b(?:" +
+            outgoing +
+            r")\s+" +
             money +
             r'\s+to\s+(.{1,100}?)\s+on\s+' +
             date,
@@ -240,9 +246,9 @@ Json? _paymentTemplate(String raw) {
       (card != null &&
           !repeatedPreview &&
           pattern(r'\bwas paid at\b').allMatches(text).length > 1) ||
-      pattern(
-            r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of)\s+(?:RM|MYR)\s*\d",
-          ).allMatches(text).length >
+      pattern(r"\b(?:" + outgoing + r"|your payment of)\s+(?:RM|MYR)\s*\d")
+              .allMatches(text)
+              .length >
           1 ||
       [
         'transaction id',
@@ -253,10 +259,18 @@ Json? _paymentTemplate(String raw) {
         'paid successfully',
       ].any((marker) => pattern('\\b$marker\\b').allMatches(text).length > 1);
   final reason =
-      card != null &&
-          has(
-            r'[-(]\s*(?:RM|MYR)\s*\d|\b(?:credited|reversal|declined|reversed|chargeback)\b',
-          )
+      hasTransfer &&
+          (card != null ||
+              direct == null ||
+              has(
+                r'\b(?:received|credited|incoming transfer|reversal|chargeback|requested|if you|when you)\b',
+              ) ||
+              !all.every(same))
+      ? 'Check the transfer direction and amount'
+      : card != null &&
+            has(
+              r'[-(]\s*(?:RM|MYR)\s*\d|\b(?:credited|reversal|declined|reversed|chargeback)\b',
+            )
       ? 'Check card payment status'
       : !validReceiptAmount(value)
       ? 'No positive payment total'
@@ -268,7 +282,7 @@ Json? _paymentTemplate(String raw) {
       ? 'Another amount was found (MYR ${cardConflicts.first[1]}). Check the original email.'
       : card != null &&
             has(
-              r"\b(?:you['\u2019]ve paid|you paid|successful duitnow qr for|your payment of|debited|sent to|paid to|purchase of|made a payment to)\s+(?:RM|MYR)\s*\d",
+              r"\b(?:" + outgoing + r"|your payment of|debited|sent to|paid to|purchase of|made a payment to)\s+(?:RM|MYR)\s*\d",
             )
       ? 'Another payment appears with the card charge'
       : multiple

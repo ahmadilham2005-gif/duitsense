@@ -22,6 +22,70 @@ class Capture extends ApiService {
 }
 
 void main() {
+  const transfer =
+      "Fwd: Nice! Transfer settled!\nYou've sent RM60.00 to SAMPLE PERSON on 25/11/2026, 2:29 PM (GMT+8) using your Main Account.";
+  test('outgoing transfer requires a complete payment statement', () {
+    for (final phrase in [
+      "You've sent",
+      "You\u2019ve transferred",
+      "You have transferred",
+      "You sent",
+    ]) {
+      final row = parseReceipt(
+        transfer
+            .replaceFirst("You've sent", phrase)
+            .replaceFirst('RM60', 'MYR 60'),
+      )!;
+      expect(row['merchant'], 'SAMPLE PERSON');
+      expect(row['direction'], 'expense');
+      expect(row['eligible'], true);
+    }
+    for (final extra in [
+      'pending',
+      'failed',
+      'reversed',
+      'refund',
+      'Incoming transfer RM60.00',
+      'RM61.00',
+      transfer,
+    ]) {
+      expect(parseReceipt('$transfer $extra')?['eligible'], isNot(true));
+    }
+    expect(
+      parseReceipt('Transfer RM60.00 25/11/2026')?['eligible'],
+      isNot(true),
+    );
+    expect(
+      parseReceipt(
+        'Transfer received from Sample RM60.00 25/11/2026',
+      )?['direction'],
+      'income',
+    );
+  });
+  testWidgets('Ryt transfer posts as an expense only after confirmation', (
+    t,
+  ) async {
+    final api = Capture();
+    await t.pumpWidget(
+      MaterialApp(home: ReceiptScreen(api, 7, cycleStart: '2026-12-25')),
+    );
+    final dynamic state = t.state(find.byType(ReceiptScreen));
+    final row = parseReceipt(transfer)!..['fingerprint'] = '1' * 64;
+    state.setState(() {
+      state.rows.add(row);
+    });
+    await t.pumpAndSettle();
+    final button = find.text('Confirm and save expense');
+    await t.ensureVisible(button);
+    await t.pumpAndSettle();
+    expect(api.path, isNull);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(api.path, 'receipts');
+    expect(api.payload['expense_date'], '2026-11-25');
+    expect(api.payload['amount'], '60.00');
+  });
+
   const cancellation =
       'Subscription Renewal Cancellation\nThis email confirms that your subscription has been canceled.\nSubscription Roblox Plus\nPrice RM23.90/month\nExpires on Friday, January 15, 2027';
   testWidgets(
